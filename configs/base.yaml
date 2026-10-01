@@ -1,0 +1,22 @@
+seed: 20260930
+output_dir: outputs
+data:
+  raw_dir: data/raw
+  start: "1973-01"
+  cpi:
+    url: https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL
+    filename: cpi.csv
+  gs10:
+    url: https://fred.stlouisfed.org/graph/fredgraph.csv?id=GS10
+    filename: gs10.csv
+  french:
+    url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_CSV.zip
+    filename: french_factors.zip
+  pink_sheet:
+    url: https://thedocs.worldbank.org/en/doc/18675f1d1639c7a34d463f59263ba0a2-0050012025/related/CMO-Historical-Data-Monthly.xlsx
+    filename: pink_sheet_monthly.xlsx
+  gold_column: Gold
+  commodity_column: Total Index
+regimes:
+  k_regimes: 2
+  n_starts: 20
