@@ -1,9 +1,12 @@
 """Typed run configuration loaded from YAML."""
 
 from pathlib import Path
+from typing import Annotated
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+Month = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}$")]
 
 
 class _Strict(BaseModel):
@@ -24,6 +27,9 @@ class DataConfig(_Strict):
     pink_sheet: SourceConfig
     gold_column: str = "Gold"
     commodity_column: str = "Total Index"
+    # Months with no published CPI (e.g. 2025-10, US government shutdown), filled by
+    # geometric interpolation. Any other gap still fails validation.
+    cpi_impute_months: tuple[Month, ...] = ()
 
 
 class RegimeConfig(_Strict):

@@ -13,10 +13,11 @@ data:
     url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_CSV.zip
     filename: french_factors.zip
   pink_sheet:
-    url: https://thedocs.worldbank.org/en/doc/18675f1d1639c7a34d463f59263ba0a2-0050012025/related/CMO-Historical-Data-Monthly.xlsx
+    url: https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Historical-Data-Monthly.xlsx
     filename: pink_sheet_monthly.xlsx
   gold_column: Gold
   commodity_column: Total Index
+  cpi_impute_months: ["2025-10"]  # BLS did not publish October 2025 CPI (shutdown)
 regimes:
   k_regimes: 2
   n_starts: 20

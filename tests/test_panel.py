@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -7,10 +9,17 @@ from inflation_regime.data.panel import (
     PanelValidationError,
     RawSources,
     build_panel,
+    interpolate_months,
+    load_raw_sources,
     missing_months,
     validate_panel,
 )
-from tests.builders import make_raw_sources, make_synthetic_panel
+from tests.builders import (
+    make_config,
+    make_raw_sources,
+    make_synthetic_panel,
+    write_raw_snapshot,
+)
 
 
 def test_build_panel_columns_and_values() -> None:
@@ -97,3 +106,40 @@ def test_validate_rejects_wrong_columns() -> None:
     panel = make_synthetic_panel(240).rename(columns={"gold": "Gold"})
     with pytest.raises(PanelValidationError, match="columns"):
         validate_panel(panel)
+
+
+def test_interpolate_months_is_geometric() -> None:
+    idx = pd.date_range("2025-09-30", periods=3, freq="ME")
+    s = pd.Series([100.0, 121.0], index=idx[[0, 2]])
+    filled = interpolate_months(s, ["2025-10"])
+    assert list(filled.index) == list(idx)
+    assert filled[idx[1]] == pytest.approx(110.0)
+
+
+def test_interpolate_months_rejects_unlisted_or_unfillable() -> None:
+    idx = pd.date_range("2025-09-30", periods=3, freq="ME")
+    full = pd.Series([100.0, 105.0, 110.0], index=idx)
+    with pytest.raises(PanelValidationError, match="not missing"):
+        interpolate_months(full, ["2025-10"])
+    edge = pd.Series([105.0, 110.0], index=idx[1:])
+    with pytest.raises(PanelValidationError, match="neighbors"):
+        interpolate_months(edge, ["2025-09"])
+
+
+def test_load_raw_sources_imputes_configured_cpi_month(tmp_path: Path) -> None:
+    raw = make_raw_sources()
+    gap = pd.Timestamp("1985-10-31")
+    gappy = RawSources(
+        cpi=raw.cpi.drop(gap),
+        gs10=raw.gs10,
+        french=raw.french,
+        gold=raw.gold,
+        commodity=raw.commodity,
+    )
+    cfg = make_config(tmp_path / "raw", tmp_path / "out")
+    write_raw_snapshot(cfg.data.raw_dir, gappy)
+    with pytest.raises(PanelValidationError, match="1985-10"):
+        build_panel(load_raw_sources(cfg.data), "1973-01")
+    data = cfg.data.model_copy(update={"cpi_impute_months": ("1985-10",)})
+    panel = build_panel(load_raw_sources(data), "1973-01")
+    assert gap in panel.index

@@ -1,0 +1,43 @@
+"""Command-line entry point: `inflation-regime fetch|build|run`."""
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from inflation_regime.config import load_config
+from inflation_regime.data.panel import SOURCE_NAMES, build_panel, load_raw_sources
+from inflation_regime.data.snapshot import fetch_source
+
+app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+ConfigOption = Annotated[Path, typer.Option("--config", "-c", help="Path to YAML config.")]
+DEFAULT_CONFIG = Path("configs/base.yaml")
+
+
+@app.command()
+def fetch(
+    config: ConfigOption = DEFAULT_CONFIG,
+    refresh: Annotated[bool, typer.Option(help="Re-download even if cached.")] = False,
+) -> None:
+    """Download raw sources into the snapshot directory."""
+    cfg = load_config(config)
+    for name in SOURCE_NAMES:
+        source = getattr(cfg.data, name)
+        entry = fetch_source(name, source.url, source.filename, cfg.data.raw_dir, refresh=refresh)
+        typer.echo(
+            f"{name}: {entry.filename} sha256={entry.sha256[:12]} fetched={entry.fetched_at}"
+        )
+
+
+@app.command()
+def build(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Build and validate the monthly panel from the snapshot; write it to output_dir."""
+    cfg = load_config(config)
+    panel = build_panel(load_raw_sources(cfg.data), cfg.data.start)
+    cfg.output_dir.mkdir(parents=True, exist_ok=True)
+    out = cfg.output_dir / "panel.csv"
+    panel.to_csv(out)
+    typer.echo(
+        f"panel: {len(panel)} months, {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m} -> {out}"
+    )

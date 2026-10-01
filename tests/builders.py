@@ -2,11 +2,15 @@
 
 import io
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
 
+from inflation_regime.config import Config
 from inflation_regime.data.panel import COLUMNS, RawSources
+from inflation_regime.data.snapshot import fetch_source
 
 
 def _yyyymm(index: pd.DatetimeIndex) -> list[str]:
@@ -155,3 +159,50 @@ def make_raw_sources(n_months: int = 216, seed: int = 0) -> RawSources:
         gold=level(65.0, panel["gold"]),
         commodity=level(20.0, panel["commodity"]),
     )
+
+
+def make_config(raw_dir: Path, output_dir: Path, n_starts: int = 3) -> Config:
+    def src(name: str, filename: str) -> dict[str, str]:
+        return {"url": f"https://example.test/{name}", "filename": filename}
+
+    return Config.model_validate(
+        {
+            "seed": 7,
+            "output_dir": str(output_dir),
+            "data": {
+                "raw_dir": str(raw_dir),
+                "start": "1973-01",
+                "cpi": src("cpi", "cpi.csv"),
+                "gs10": src("gs10", "gs10.csv"),
+                "french": src("french", "french_factors.zip"),
+                "pink_sheet": src("pink_sheet", "pink_sheet_monthly.xlsx"),
+            },
+            "regimes": {"k_regimes": 2, "n_starts": n_starts},
+        }
+    )
+
+
+def write_raw_snapshot(raw_dir: Path, raw: RawSources) -> None:
+    """Write raw files in their real formats through fetch_source so a manifest exists."""
+    payloads = {
+        "https://example.test/cpi": fred_csv("CPIAUCSL", raw.cpi).encode(),
+        "https://example.test/gs10": fred_csv("GS10", raw.gs10).encode(),
+        "https://example.test/french": french_zip_bytes(
+            french_csv_text(raw.french["Mkt-RF"] * 100, raw.french["RF"] * 100)
+        ),
+        "https://example.test/pink_sheet": pink_sheet_bytes(raw.gold, raw.commodity),
+    }
+    filenames = {
+        "cpi": "cpi.csv",
+        "gs10": "gs10.csv",
+        "french": "french_factors.zip",
+        "pink_sheet": "pink_sheet_monthly.xlsx",
+    }
+    for name, filename in filenames.items():
+        url = f"https://example.test/{name}"
+        fetch_source(name, url, filename, raw_dir, fetcher=lambda u: payloads[u])
+
+
+def write_config_yaml(cfg: Config, path: Path) -> Path:
+    path.write_text(yaml.safe_dump(cfg.model_dump(mode="json")))
+    return path

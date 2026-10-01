@@ -40,3 +40,11 @@ def test_bad_start_format_rejected() -> None:
     raw["data"]["start"] = "1973/01"
     with pytest.raises(ValidationError):
         Config.model_validate(raw)
+
+
+def test_cpi_impute_months_validated() -> None:
+    raw = _base_dict()
+    assert load_config(BASE).data.cpi_impute_months == ("2025-10",)
+    raw["data"]["cpi_impute_months"] = ["2025/10"]
+    with pytest.raises(ValidationError):
+        Config.model_validate(raw)

@@ -1,0 +1,30 @@
+{
+  "cpi": {
+    "name": "cpi",
+    "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL",
+    "filename": "cpi.csv",
+    "sha256": "f8ecddf53a9a9a74dda92c2c4204e6039466fcb744bc74171b73b5f6aac48119",
+    "fetched_at": "2026-10-01T01:36:49+00:00"
+  },
+  "french": {
+    "name": "french",
+    "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_CSV.zip",
+    "filename": "french_factors.zip",
+    "sha256": "593f4fbef03181bc0b22ff6292f217689dd1fb79355049ca905d95b262040a66",
+    "fetched_at": "2026-10-01T01:36:50+00:00"
+  },
+  "gs10": {
+    "name": "gs10",
+    "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GS10",
+    "filename": "gs10.csv",
+    "sha256": "e22128f6caa50e4e7fed03a1c2d323a517bad452a2c69eab89277450fb59bc5c",
+    "fetched_at": "2026-10-01T01:36:49+00:00"
+  },
+  "pink_sheet": {
+    "name": "pink_sheet",
+    "url": "https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Historical-Data-Monthly.xlsx",
+    "filename": "pink_sheet_monthly.xlsx",
+    "sha256": "9fdcfa8a2aed9a1bb545a10c1a5ce036c6a0acd4766f450424ca800b4b5a0225",
+    "fetched_at": "2026-10-01T01:36:50+00:00"
+  }
+}

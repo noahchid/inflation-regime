@@ -1,5 +1,6 @@
 """Build and validate the monthly log-return panel from raw sources."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import numpy as np
@@ -44,11 +45,29 @@ def missing_months(index: pd.DatetimeIndex) -> list[str]:
     return [str(p) for p in expected.difference(actual)]
 
 
+def interpolate_months(series: pd.Series, months: Iterable[str]) -> pd.Series:
+    """Fill explicitly listed missing months by geometric interpolation of their neighbors."""
+    out = series.copy()
+    for month in months:
+        target = month_end_index(pd.PeriodIndex([month], freq="M"))[0]
+        if target in out.index:
+            raise PanelValidationError(f"month {month} is not missing; refusing to impute it")
+        before = target - pd.offsets.MonthEnd(1)
+        after = target + pd.offsets.MonthEnd(1)
+        if before not in out.index or after not in out.index:
+            raise PanelValidationError(f"cannot impute {month}: both neighbors must be present")
+        value = float(np.sqrt(out[before] * out[after]))
+        out = pd.concat([out, pd.Series([value], index=pd.DatetimeIndex([target]), name=out.name)])
+    return out.sort_index()
+
+
 def load_raw_sources(cfg: DataConfig) -> RawSources:
     paths = verify_snapshot(cfg.raw_dir, SOURCE_NAMES)
     pink = paths["pink_sheet"].read_bytes()
     return RawSources(
-        cpi=parse_fred_csv(paths["cpi"].read_text(), "CPIAUCSL"),
+        cpi=interpolate_months(
+            parse_fred_csv(paths["cpi"].read_text(), "CPIAUCSL"), cfg.cpi_impute_months
+        ),
         gs10=parse_fred_csv(paths["gs10"].read_text(), "GS10"),
         french=parse_french_factors(read_french_zip(paths["french"].read_bytes())),
         gold=parse_pink_sheet(pink, "Monthly Prices", cfg.gold_column),
