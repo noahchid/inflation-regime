@@ -44,6 +44,11 @@ files = ["src"]
 module = ["statsmodels.*", "cvxpy.*", "sklearn.*", "scipy.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# cvxpy ships partial annotations that misreport its public API; treat it as untyped.
+module = ["cvxpy", "cvxpy.*"]
+follow_imports = "skip"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

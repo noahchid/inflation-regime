@@ -26,7 +26,7 @@ def max_sharpe_weights(
     if problem.status not in _SOLVED or y.value is None:
         raise RuntimeError(f"tangency optimization failed with status {problem.status!r}")
     weights = np.clip(np.asarray(y.value, dtype=float), 0.0, None)
-    return weights / weights.sum()
+    return np.asarray(weights / weights.sum())
 
 
 def sharpe_ratio(weights: np.ndarray, mu_excess: np.ndarray, cov: np.ndarray) -> float:
