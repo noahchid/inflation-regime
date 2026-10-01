@@ -8,6 +8,7 @@ import typer
 from inflation_regime.config import load_config
 from inflation_regime.data.panel import SOURCE_NAMES, build_panel, load_raw_sources
 from inflation_regime.data.snapshot import fetch_source
+from inflation_regime.pipeline import run_core, write_core_outputs
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -41,3 +42,15 @@ def build(config: ConfigOption = DEFAULT_CONFIG) -> None:
     typer.echo(
         f"panel: {len(panel)} months, {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m} -> {out}"
     )
+
+
+@app.command()
+def run(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Fit regimes and compute regime-conditional max-Sharpe allocations."""
+    cfg = load_config(config)
+    panel = build_panel(load_raw_sources(cfg.data), cfg.data.start)
+    results = run_core(panel, cfg)
+    write_core_outputs(results, cfg.output_dir)
+    typer.echo(f"sample: {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m} ({len(panel)} months)")
+    typer.echo("regimes:\n" + results.regime_summary.round(3).to_string())
+    typer.echo("allocations (commodity = spot index proxy):\n" + results.allocations.to_string())
