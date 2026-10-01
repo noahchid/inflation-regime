@@ -62,7 +62,9 @@ def interpolate_months(series: pd.Series, months: Iterable[str]) -> pd.Series:
 
 
 def load_raw_sources(cfg: DataConfig) -> RawSources:
-    paths = verify_snapshot(cfg.raw_dir, SOURCE_NAMES)
+    sources = {name: getattr(cfg, name) for name in SOURCE_NAMES}
+    expected = {name: (src.url, src.filename) for name, src in sources.items()}
+    paths = verify_snapshot(cfg.raw_dir, SOURCE_NAMES, expected=expected)
     pink = paths["pink_sheet"].read_bytes()
     return RawSources(
         cpi=interpolate_months(

@@ -71,3 +71,13 @@ def test_verify_snapshot_missing_file(tmp_path: Path) -> None:
     (tmp_path / "cpi.csv").unlink()
     with pytest.raises(SnapshotError, match="missing"):
         verify_snapshot(tmp_path, ["cpi"])
+
+
+def test_verify_snapshot_rejects_config_mismatch(tmp_path: Path) -> None:
+    fetch_source("cpi", "https://x.test/cpi", "cpi.csv", tmp_path, fetcher=CountingFetcher())
+    ok = {"cpi": ("https://x.test/cpi", "cpi.csv")}
+    assert verify_snapshot(tmp_path, ["cpi"], expected=ok) == {"cpi": tmp_path / "cpi.csv"}
+    with pytest.raises(SnapshotError, match=r"'cpi'.*differs.*inflation-regime fetch"):
+        verify_snapshot(tmp_path, ["cpi"], expected={"cpi": ("https://x.test/new", "cpi.csv")})
+    with pytest.raises(SnapshotError, match=r"'cpi'.*differs"):
+        verify_snapshot(tmp_path, ["cpi"], expected={"cpi": ("https://x.test/cpi", "other.csv")})

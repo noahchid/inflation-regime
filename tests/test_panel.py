@@ -14,6 +14,7 @@ from inflation_regime.data.panel import (
     missing_months,
     validate_panel,
 )
+from inflation_regime.data.snapshot import SnapshotError
 from tests.builders import (
     make_config,
     make_raw_sources,
@@ -143,3 +144,12 @@ def test_load_raw_sources_imputes_configured_cpi_month(tmp_path: Path) -> None:
     data = cfg.data.model_copy(update={"cpi_impute_months": ("1985-10",)})
     panel = build_panel(load_raw_sources(data), "1973-01")
     assert gap in panel.index
+
+
+def test_load_raw_sources_rejects_snapshot_from_a_different_url(tmp_path: Path) -> None:
+    cfg = make_config(tmp_path / "raw", tmp_path / "out")
+    write_raw_snapshot(cfg.data.raw_dir, make_raw_sources())
+    moved = cfg.data.pink_sheet.model_copy(update={"url": "https://example.test/pink_2027"})
+    data = cfg.data.model_copy(update={"pink_sheet": moved})
+    with pytest.raises(SnapshotError, match="pink_sheet"):
+        load_raw_sources(data)

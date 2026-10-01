@@ -3,7 +3,7 @@
 import hashlib
 import json
 import urllib.request
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -82,8 +82,16 @@ def fetch_source(
     return entry
 
 
-def verify_snapshot(raw_dir: Path, names: Iterable[str]) -> dict[str, Path]:
-    """Return paths for `names`, raising if any is absent or differs from its manifest hash."""
+def verify_snapshot(
+    raw_dir: Path,
+    names: Iterable[str],
+    expected: Mapping[str, tuple[str, str]] | None = None,
+) -> dict[str, Path]:
+    """Return paths for `names`, raising if any is absent or differs from its manifest hash.
+
+    `expected` maps a source name to the (url, filename) the config asks for; a snapshot
+    fetched from a different URL or into a different file is rejected rather than reused.
+    """
     manifest = load_manifest(raw_dir)
     paths: dict[str, Path] = {}
     for name in names:
@@ -92,6 +100,13 @@ def verify_snapshot(raw_dir: Path, names: Iterable[str]) -> dict[str, Path]:
             raise SnapshotError(
                 f"source '{name}' missing from manifest in {raw_dir}; run `inflation-regime fetch`"
             )
+        if expected is not None and name in expected:
+            url, filename = expected[name]
+            if (entry.url, entry.filename) != (url, filename):
+                raise SnapshotError(
+                    f"config source for '{name}' differs from snapshot "
+                    f"({entry.url} -> {url}); run `inflation-regime fetch`"
+                )
         path = raw_dir / entry.filename
         if not path.exists():
             raise SnapshotError(f"file {path} for source '{name}' is missing")

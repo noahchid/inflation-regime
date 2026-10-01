@@ -22,6 +22,9 @@ from inflation_regime.regimes.moments import (
 )
 
 INFEASIBLE_STATUS = "infeasible: no asset beats cash"
+# The commodity series is a spot price index, not an investable return; say so in every
+# table a person reads.
+WRITTEN_COLUMN_NAMES = {"commodity": "commodity_spot_proxy"}
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,6 @@ def write_core_outputs(results: CoreResults, out_dir: Path) -> list[Path]:
     paths = []
     for name, table in tables.items():
         path = out_dir / name
-        table.to_csv(path)
+        table.rename(columns=WRITTEN_COLUMN_NAMES).to_csv(path)
         paths.append(path)
     return paths

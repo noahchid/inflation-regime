@@ -5,6 +5,7 @@ from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
 from inflation_regime.regimes.markov import (
     RegimeFit,
+    _to_regime_fit,
     annualized_inflation_pct,
     fit_markov_switching,
 )
@@ -103,3 +104,24 @@ def test_all_starts_failing_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_annualized_inflation_pct() -> None:
     s = pd.Series([0.0025])
     assert annualized_inflation_pct(s).iloc[0] == pytest.approx(3.0)
+
+
+def test_reordering_when_raw_state_zero_is_high_mean() -> None:
+    # Real data fits with statsmodels state 0 = high mean, so exercise that path explicitly.
+    p = np.array([[0.98, 0.02], [0.10, 0.90]])  # true: low stays 0.98, high stays 0.90
+    rng = np.random.default_rng(21)
+    s = simulate_markov_chain(p, 3000, rng)
+    y = np.where(s == 0, 2.0, 8.0) + np.where(s == 0, 1.0, 3.0) * rng.standard_normal(3000)
+    series = pd.Series(y, index=pd.date_range("1900-01-31", periods=3000, freq="ME"))
+    model = MarkovRegression(series, k_regimes=2, trend="c", switching_variance=True)
+    res = model.fit(start_params=[0.9, 0.02, 8.0, 2.0, 9.0, 1.0], disp=False)
+    assert res.params["const[0]"] > res.params["const[1]"]  # raw state 0 is the high-mean state
+    fit = _to_regime_fit(res, 2)
+    assert fit.state_order == (1, 0)
+    assert fit.means[0] < fit.means[1]
+    assert fit.variances[0] < fit.variances[1]
+    assert fit.transition[0, 0] == pytest.approx(0.98, abs=0.01)
+    assert fit.transition[1, 1] == pytest.approx(0.90, abs=0.03)
+    np.testing.assert_allclose(fit.expected_durations, res.expected_durations[[1, 0]], rtol=1e-8)
+    np.testing.assert_allclose(fit.smoothed["low"], res.smoothed_marginal_probabilities[1])
+    np.testing.assert_allclose(fit.filtered["elevated"], res.filtered_marginal_probabilities[0])

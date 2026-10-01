@@ -97,3 +97,12 @@ def test_cli_run(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert (tmp_path / "out" / "allocations.csv").exists()
     assert "elevated" in result.output
+
+
+def test_written_tables_label_commodity_as_spot_proxy(results: CoreResults, tmp_path: Path) -> None:
+    write_core_outputs(results, tmp_path)
+    for name in ("allocations.csv", "panel.csv"):
+        columns = pd.read_csv(tmp_path / name, index_col=0).columns
+        assert "commodity_spot_proxy" in columns
+        assert "commodity" not in columns
+    assert "commodity" in results.allocations.columns  # in-memory schema unchanged
