@@ -1,0 +1,123 @@
+"""Build and validate the monthly log-return panel from raw sources."""
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from inflation_regime.config import DataConfig
+from inflation_regime.data.bonds import par_bond_returns
+from inflation_regime.data.parsers import (
+    month_end_index,
+    parse_fred_csv,
+    parse_french_factors,
+    parse_pink_sheet,
+    read_french_zip,
+)
+from inflation_regime.data.snapshot import verify_snapshot
+
+COLUMNS = ("inflation", "cash", "equity", "bond", "gold", "commodity")
+RETURN_COLUMNS = ("cash", "equity", "bond", "gold", "commodity")
+RISKY_ASSETS = ("equity", "bond", "gold", "commodity")
+SOURCE_NAMES = ("cpi", "gs10", "french", "pink_sheet")
+MIN_MONTHS = 120
+MAX_ABS_SIMPLE_RETURN = 0.5
+MAX_ABS_MONTHLY_INFLATION = 0.05
+
+
+class PanelValidationError(ValueError):
+    """Raised when the panel or a raw input violates integrity checks."""
+
+
+@dataclass(frozen=True)
+class RawSources:
+    cpi: pd.Series
+    gs10: pd.Series
+    french: pd.DataFrame
+    gold: pd.Series
+    commodity: pd.Series
+
+
+def missing_months(index: pd.DatetimeIndex) -> list[str]:
+    actual = index.to_period("M")
+    expected = pd.period_range(actual.min(), actual.max(), freq="M")
+    return [str(p) for p in expected.difference(actual)]
+
+
+def load_raw_sources(cfg: DataConfig) -> RawSources:
+    paths = verify_snapshot(cfg.raw_dir, SOURCE_NAMES)
+    pink = paths["pink_sheet"].read_bytes()
+    return RawSources(
+        cpi=parse_fred_csv(paths["cpi"].read_text(), "CPIAUCSL"),
+        gs10=parse_fred_csv(paths["gs10"].read_text(), "GS10"),
+        french=parse_french_factors(read_french_zip(paths["french"].read_bytes())),
+        gold=parse_pink_sheet(pink, "Monthly Prices", cfg.gold_column),
+        commodity=parse_pink_sheet(pink, "Monthly Indices", cfg.commodity_column),
+    )
+
+
+def _require_contiguous(name: str, index: pd.Index, since: pd.Timestamp) -> None:
+    recent = pd.DatetimeIndex(index[index >= since])
+    if len(recent) == 0:
+        raise PanelValidationError(f"raw source '{name}' has no data on or after {since:%Y-%m}")
+    gaps = missing_months(recent)
+    if gaps:
+        raise PanelValidationError(f"raw source '{name}' is missing months {gaps[:12]}")
+
+
+def build_panel(raw: RawSources, start: str) -> pd.DataFrame:
+    start_ts = month_end_index(pd.PeriodIndex([start], freq="M"))[0]
+    base_ts = start_ts - pd.offsets.MonthEnd(1)
+    for name, index in (
+        ("cpi", raw.cpi.index),
+        ("gs10", raw.gs10.index),
+        ("french", raw.french.index),
+        ("gold", raw.gold.index),
+        ("commodity", raw.commodity.index),
+    ):
+        _require_contiguous(name, index, base_ts)
+    parts = {
+        "inflation": np.log(raw.cpi).diff(),
+        "cash": np.log1p(raw.french["RF"]),
+        "equity": np.log1p(raw.french["Mkt-RF"] + raw.french["RF"]),
+        "bond": np.log1p(par_bond_returns(raw.gs10)),
+        "gold": np.log(raw.gold).diff(),
+        "commodity": np.log(raw.commodity).diff(),
+    }
+    panel = pd.concat(parts, axis=1, join="inner").dropna()
+    trimmed: pd.DataFrame = panel[panel.index >= start_ts]
+    validate_panel(trimmed)
+    return trimmed
+
+
+def validate_panel(panel: pd.DataFrame) -> None:
+    if tuple(panel.columns) != COLUMNS:
+        raise PanelValidationError(f"panel columns {list(panel.columns)} != {list(COLUMNS)}")
+    index = panel.index
+    if not isinstance(index, pd.DatetimeIndex):
+        raise PanelValidationError("panel index must be a DatetimeIndex")
+    if not (index.is_monotonic_increasing and index.is_unique):
+        raise PanelValidationError("panel index must be strictly increasing")
+    if not bool(index.is_month_end.all()):
+        raise PanelValidationError("panel index must contain only month-end dates")
+    if len(panel) < MIN_MONTHS:
+        raise PanelValidationError(f"panel has {len(panel)} months; need at least {MIN_MONTHS}")
+    gaps = missing_months(index)
+    if gaps:
+        raise PanelValidationError(f"panel is missing months {gaps[:12]}")
+    if panel.isna().to_numpy().any():
+        raise PanelValidationError("panel contains NaN values")
+    returns = panel[list(RETURN_COLUMNS)]
+    simple = pd.DataFrame(np.expm1(returns.to_numpy()), index=index, columns=returns.columns)
+    bad = simple.abs() > MAX_ABS_SIMPLE_RETURN
+    if bad.to_numpy().any():
+        col = str(bad.any().idxmax())
+        when = index[int(np.argmax(bad[col].to_numpy()))]
+        value = float(simple[col].loc[when])
+        raise PanelValidationError(
+            f"implausible monthly return in '{col}' at {when:%Y-%m}: {value:.3f}"
+        )
+    inflation = pd.Series(np.expm1(panel["inflation"].to_numpy()), index=index).abs()
+    if (inflation > MAX_ABS_MONTHLY_INFLATION).any():
+        worst = index[int(np.argmax(inflation.to_numpy()))]
+        raise PanelValidationError(f"implausible monthly inflation at {worst:%Y-%m}")

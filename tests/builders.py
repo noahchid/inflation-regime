@@ -3,7 +3,10 @@
 import io
 import zipfile
 
+import numpy as np
 import pandas as pd
+
+from inflation_regime.data.panel import COLUMNS, RawSources
 
 
 def _yyyymm(index: pd.DatetimeIndex) -> list[str]:
@@ -77,3 +80,78 @@ def pink_sheet_bytes(gold: pd.Series, total_index: pd.Series) -> bytes:
             writer, sheet_name="Monthly Indices", header=False, index=False
         )
     return buffer.getvalue()
+
+
+REGIME_TRANSITION = np.array([[0.98, 0.02], [0.04, 0.96]])
+
+LOW_MEANS = {
+    "inflation": 0.002,
+    "cash": 0.003,
+    "equity": 0.009,
+    "bond": 0.004,
+    "gold": 0.001,
+    "commodity": 0.001,
+}
+ELEVATED_MEANS = {
+    "inflation": 0.007,
+    "cash": 0.005,
+    "equity": 0.001,
+    "bond": 0.000,
+    "gold": 0.012,
+    "commodity": 0.010,
+}
+LOW_VOLS = {
+    "inflation": 0.001,
+    "cash": 0.0005,
+    "equity": 0.04,
+    "bond": 0.02,
+    "gold": 0.04,
+    "commodity": 0.04,
+}
+ELEVATED_VOLS = {**LOW_VOLS, "inflation": 0.003}
+
+
+def simulate_markov_chain(
+    transition: np.ndarray, n: int, rng: np.random.Generator, start: int = 0
+) -> np.ndarray:
+    states = np.empty(n, dtype=int)
+    states[0] = start
+    for t in range(1, n):
+        states[t] = rng.choice(transition.shape[0], p=transition[states[t - 1]])
+    return states
+
+
+def make_synthetic_panel(
+    n_months: int = 480, seed: int = 0, elevated_means: dict[str, float] | None = None
+) -> pd.DataFrame:
+    """Two-regime panel with known parameters, in the real panel's column convention."""
+    rng = np.random.default_rng(seed)
+    states = simulate_markov_chain(REGIME_TRANSITION, n_months, rng)
+    high = elevated_means or ELEVATED_MEANS
+    means = np.array([[LOW_MEANS[c] for c in COLUMNS], [high[c] for c in COLUMNS]])
+    vols = np.array([[LOW_VOLS[c] for c in COLUMNS], [ELEVATED_VOLS[c] for c in COLUMNS]])
+    values = means[states] + vols[states] * rng.standard_normal((n_months, len(COLUMNS)))
+    index = pd.date_range("1973-01-31", periods=n_months, freq="ME")
+    return pd.DataFrame(values, index=index, columns=list(COLUMNS))
+
+
+def make_raw_sources(n_months: int = 216, seed: int = 0) -> RawSources:
+    """Raw-source levels consistent with make_synthetic_panel, starting one month earlier."""
+    panel = make_synthetic_panel(n_months, seed)
+    rng = np.random.default_rng(seed + 1)
+    index = pd.date_range("1972-12-31", periods=n_months + 1, freq="ME")
+
+    def level(base: float, log_returns: pd.Series) -> pd.Series:
+        cumulative = np.concatenate([[0.0], np.cumsum(log_returns.to_numpy())])
+        return pd.Series(base * np.exp(cumulative), index=index)
+
+    rf = np.expm1(panel["cash"])
+    french = pd.DataFrame({"Mkt-RF": np.expm1(panel["equity"]) - rf, "RF": rf}, index=panel.index)
+    gs10 = pd.Series(7.0 + np.cumsum(rng.normal(0.0, 0.1, n_months + 1)), index=index)
+    return RawSources(
+        cpi=level(40.0, panel["inflation"]),
+        gs10=gs10.clip(lower=1.0),
+        french=french,
+        gold=level(65.0, panel["gold"]),
+        commodity=level(20.0, panel["commodity"]),
+    )
