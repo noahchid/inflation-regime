@@ -9,17 +9,14 @@ import pandas as pd
 from inflation_regime.config import Config
 from inflation_regime.data.panel import RISKY_ASSETS
 from inflation_regime.optimize.tangency import InfeasibleTangencyError, max_sharpe_weights
-from inflation_regime.regimes.markov import (
-    RegimeFit,
-    annualized_inflation_pct,
-    fit_markov_switching,
-)
+from inflation_regime.regimes.markov import RegimeFit, annualized_inflation_pct
 from inflation_regime.regimes.moments import (
     RegimeMoments,
     regime_moments,
     simple_excess_moments,
     unconditional_moments,
 )
+from inflation_regime.regimes.variants import compare_regime_variants, vol_driven_months
 
 INFEASIBLE_STATUS = "infeasible: no asset beats cash"
 # The commodity series is a spot price index, not an investable return; say so in every
@@ -33,6 +30,9 @@ class CoreResults:
     regime_fit: RegimeFit
     allocations: pd.DataFrame
     regime_summary: pd.DataFrame
+    regime_variants: pd.DataFrame
+    vol_driven: pd.DataFrame
+    allocations_mean_only: pd.DataFrame
 
 
 def _allocation_row(moments: RegimeMoments, label: str) -> dict[str, float | str]:
@@ -45,18 +45,28 @@ def _allocation_row(moments: RegimeMoments, label: str) -> dict[str, float | str
     return {**dict(zip(RISKY_ASSETS, weights.tolist(), strict=True)), "status": "optimal"}
 
 
+def _allocations(rows: dict[str, dict[str, float | str]]) -> pd.DataFrame:
+    return pd.DataFrame.from_dict(rows, orient="index")[[*RISKY_ASSETS, "status"]]
+
+
 def run_core(panel: pd.DataFrame, cfg: Config) -> CoreResults:
-    fit = fit_markov_switching(
+    variants = compare_regime_variants(
         annualized_inflation_pct(panel["inflation"]),
         k_regimes=cfg.regimes.k_regimes,
         n_starts=cfg.regimes.n_starts,
         seed=cfg.seed,
     )
+    fit = variants.fits["full"]
+    mean_only = variants.fits["mean_only"]
     conditional = regime_moments(panel, fit.smoothed)
     static = unconditional_moments(panel)
     rows = {label: _allocation_row(conditional, label) for label in fit.labels}
     rows["static"] = _allocation_row(static, "all")
-    allocations = pd.DataFrame.from_dict(rows, orient="index")[[*RISKY_ASSETS, "status"]]
+    allocations = _allocations(rows)
+    mean_only_moments = regime_moments(panel, mean_only.smoothed)
+    allocations_mean_only = _allocations(
+        {label: _allocation_row(mean_only_moments, label) for label in mean_only.labels}
+    )
     summary = pd.DataFrame(
         {
             "mean_inflation_pct": fit.means,
@@ -67,7 +77,15 @@ def run_core(panel: pd.DataFrame, cfg: Config) -> CoreResults:
         },
         index=list(fit.labels),
     )
-    return CoreResults(panel=panel, regime_fit=fit, allocations=allocations, regime_summary=summary)
+    return CoreResults(
+        panel=panel,
+        regime_fit=fit,
+        allocations=allocations,
+        regime_summary=summary,
+        regime_variants=variants.table,
+        vol_driven=vol_driven_months(fit.smoothed, mean_only.smoothed),
+        allocations_mean_only=allocations_mean_only,
+    )
 
 
 def write_core_outputs(results: CoreResults, out_dir: Path) -> list[Path]:
@@ -77,6 +95,9 @@ def write_core_outputs(results: CoreResults, out_dir: Path) -> list[Path]:
         "regime_summary.csv": results.regime_summary,
         "regime_probabilities.csv": results.regime_fit.smoothed,
         "panel.csv": results.panel,
+        "regime_variants.csv": results.regime_variants,
+        "vol_driven_months.csv": results.vol_driven,
+        "allocations_mean_only.csv": results.allocations_mean_only,
     }
     paths = []
     for name, table in tables.items():

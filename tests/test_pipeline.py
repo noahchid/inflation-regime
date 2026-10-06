@@ -75,6 +75,9 @@ def test_write_core_outputs(results: CoreResults, tmp_path: Path) -> None:
         "regime_summary.csv",
         "regime_probabilities.csv",
         "panel.csv",
+        "regime_variants.csv",
+        "vol_driven_months.csv",
+        "allocations_mean_only.csv",
     }
     assert all(p.exists() for p in paths)
 
@@ -101,8 +104,18 @@ def test_cli_run(tmp_path: Path) -> None:
 
 def test_written_tables_label_commodity_as_spot_proxy(results: CoreResults, tmp_path: Path) -> None:
     write_core_outputs(results, tmp_path)
-    for name in ("allocations.csv", "panel.csv"):
+    for name in ("allocations.csv", "allocations_mean_only.csv", "panel.csv"):
         columns = pd.read_csv(tmp_path / name, index_col=0).columns
         assert "commodity_spot_proxy" in columns
         assert "commodity" not in columns
     assert "commodity" in results.allocations.columns  # in-memory schema unchanged
+
+
+def test_regime_variant_outputs(results: CoreResults) -> None:
+    assert list(results.regime_variants.index) == ["full", "mean_only", "variance_only"]
+    assert results.regime_variants.loc["full", "llf"] == pytest.approx(results.regime_fit.llf)
+    alloc = results.allocations_mean_only
+    assert list(alloc.index) == ["low", "elevated"]
+    assert list(alloc.columns) == [*RISKY_ASSETS, "status"]
+    assert list(results.vol_driven.columns) == ["full_p_elevated", "mean_only_p_elevated"]
+    assert (results.vol_driven["full_p_elevated"] > 0.5).all()

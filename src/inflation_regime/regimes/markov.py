@@ -66,28 +66,44 @@ def _random_start(
             values[name] = float(transition[j, i])
         elif name.startswith("const["):
             values[name] = float(consts[int(name[6:-1])])
-        elif name.startswith("sigma2["):
+        elif name == "const":
+            values[name] = float(np.median(y))
+        elif name.startswith("sigma2"):
             values[name] = variance * rng.uniform(0.1, 1.5)
         else:
             raise ValueError(f"unexpected Markov-switching parameter {name!r}")
     return np.array([values[n] for n in param_names])
 
 
-def _sorted_means(res: Any, k: int) -> np.ndarray:
+def _regime_values(params: pd.Series, base: str, k: int) -> np.ndarray:
+    """Per-regime values of `base` ('const' or 'sigma2'), repeating a shared parameter."""
+    if f"{base}[0]" in params.index:
+        return np.array([params[f"{base}[{i}]"] for i in range(k)], dtype=float)
+    return np.full(k, float(params[base]))
+
+
+def _ordering_key(params: pd.Series, k: int) -> np.ndarray:
+    """Regimes are ordered by mean, or by volatility (pp) when only the variance switches."""
+    if "const[0]" in params.index:
+        return _regime_values(params, "const", k)
+    return np.sqrt(_regime_values(params, "sigma2", k))
+
+
+def _sorted_key(res: Any, k: int) -> np.ndarray:
     params = pd.Series(np.asarray(res.params), index=res.model.param_names)
-    return np.sort([params[f"const[{i}]"] for i in range(k)])
+    return np.sort(_ordering_key(params, k))
 
 
 def _check_identification(results: list[Any], k: int) -> None:
     best = results[0]
-    best_means = _sorted_means(best, k)
+    best_key = _sorted_key(best, k)
     for other in results[1:]:
         if best.llf - other.llf >= _LLF_TIE:
             break
-        gap = np.max(np.abs(_sorted_means(other, k) - best_means))
+        gap = np.max(np.abs(_sorted_key(other, k) - best_key))
         if gap > _MEAN_DISAGREEMENT_PCT:
             warnings.warn(
-                f"near-optimal Markov-switching fits disagree on regime means by {gap:.2f} pp",
+                f"near-optimal Markov-switching fits disagree on regimes by {gap:.2f} pp",
                 RegimeIdentificationWarning,
                 stacklevel=3,
             )
@@ -97,8 +113,9 @@ def _check_identification(results: list[Any], k: int) -> None:
 def _to_regime_fit(res: Any, k: int) -> RegimeFit:
     names = list(res.model.param_names)
     params = pd.Series(np.asarray(res.params), index=names)
-    consts = np.array([params[f"const[{i}]"] for i in range(k)])
-    order = [int(i) for i in np.argsort(consts)]
+    consts = _regime_values(params, "const", k)
+    variances = _regime_values(params, "sigma2", k)
+    order = [int(i) for i in np.argsort(_ordering_key(params, k), kind="stable")]
     labels = REGIME_LABELS[k]
     column_stochastic = np.asarray(res.regime_transition)[:, :, 0]
     transition = column_stochastic.T[np.ix_(order, order)]
@@ -113,7 +130,7 @@ def _to_regime_fit(res: Any, k: int) -> RegimeFit:
         filtered=reorder(res.filtered_marginal_probabilities),
         transition=transition,
         means=consts[order],
-        variances=np.array([params[f"sigma2[{i}]"] for i in order]),
+        variances=variances[order],
         llf=float(res.llf),
         aic=float(res.aic),
         bic=float(res.bic),
@@ -124,13 +141,30 @@ def _to_regime_fit(res: Any, k: int) -> RegimeFit:
 
 
 def fit_markov_switching(
-    inflation_pct: pd.Series, k_regimes: int = 2, n_starts: int = 20, seed: int = 0
+    inflation_pct: pd.Series,
+    k_regimes: int = 2,
+    n_starts: int = 20,
+    seed: int = 0,
+    switching_mean: bool = True,
+    switching_variance: bool = True,
 ) -> RegimeFit:
-    """Fit from multiple starting points and keep the maximum-likelihood solution."""
+    """Fit from multiple starting points and keep the maximum-likelihood solution.
+
+    With `switching_mean=False` only the variance switches; regimes are then ordered by
+    volatility, so "elevated" means the high-volatility state.
+    """
     if k_regimes not in REGIME_LABELS:
         raise ValueError(f"k_regimes must be one of {sorted(REGIME_LABELS)}")
+    if not (switching_mean or switching_variance):
+        raise ValueError("at least one of the mean or the variance must switch")
     y = inflation_pct.astype(float)
-    model = MarkovRegression(y, k_regimes=k_regimes, trend="c", switching_variance=True)
+    model = MarkovRegression(
+        y,
+        k_regimes=k_regimes,
+        trend="c",
+        switching_trend=switching_mean,
+        switching_variance=switching_variance,
+    )
     rng = np.random.default_rng(seed)
     names = list(model.param_names)
     starts = [np.asarray(model.start_params)] + [

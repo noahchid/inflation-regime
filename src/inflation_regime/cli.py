@@ -54,3 +54,9 @@ def run(config: ConfigOption = DEFAULT_CONFIG) -> None:
     typer.echo(f"sample: {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m} ({len(panel)} months)")
     typer.echo("regimes:\n" + results.regime_summary.round(3).to_string())
     typer.echo("allocations (commodity = spot index proxy):\n" + results.allocations.to_string())
+    typer.echo("regime variants:\n" + results.regime_variants.round(3).to_string())
+    typer.echo(
+        f"months elevated only because of volatility: {len(results.vol_driven)} "
+        f"(of {int((results.regime_fit.smoothed['elevated'] > 0.5).sum())} elevated)"
+    )
+    typer.echo("allocations under mean-only regimes:\n" + results.allocations_mean_only.to_string())
