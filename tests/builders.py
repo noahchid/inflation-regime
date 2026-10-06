@@ -26,6 +26,15 @@ def fred_csv(series_id: str, values: pd.Series, date_header: str = "observation_
     return "\n".join(lines) + "\n"
 
 
+def daily_csv(header: str, monthly: pd.Series, mid_month_factor: float = 1.1) -> str:
+    """Daily CSV with a distorted mid-month row and the true value on each month-end."""
+    lines = [header]
+    for ts, value in monthly.items():
+        lines.append(f"{ts.year:04d}-{ts.month:02d}-15,{value * mid_month_factor:.6f}")
+        lines.append(f"{ts:%Y-%m-%d},{value:.6f}")
+    return "\n".join(lines) + "\n"
+
+
 def french_csv_text(mkt_rf_pct: pd.Series, rf_pct: pd.Series) -> str:
     lines = [
         "This file was created using the 202608 CRSP database.",
@@ -151,10 +160,10 @@ def make_raw_sources(n_months: int = 216, seed: int = 0) -> RawSources:
 
     rf = np.expm1(panel["cash"])
     french = pd.DataFrame({"Mkt-RF": np.expm1(panel["equity"]) - rf, "RF": rf}, index=panel.index)
-    gs10 = pd.Series(7.0 + np.cumsum(rng.normal(0.0, 0.1, n_months + 1)), index=index)
+    yield_10y = pd.Series(7.0 + np.cumsum(rng.normal(0.0, 0.1, n_months + 1)), index=index)
     return RawSources(
         cpi=level(40.0, panel["inflation"]),
-        gs10=gs10.clip(lower=1.0),
+        yield_10y=yield_10y.clip(lower=1.0),
         french=french,
         gold=level(65.0, panel["gold"]),
         commodity=level(20.0, panel["commodity"]),
@@ -173,8 +182,9 @@ def make_config(raw_dir: Path, output_dir: Path, n_starts: int = 3) -> Config:
                 "raw_dir": str(raw_dir),
                 "start": "1973-01",
                 "cpi": src("cpi", "cpi.csv"),
-                "gs10": src("gs10", "gs10.csv"),
+                "dgs10": src("dgs10", "dgs10.csv"),
                 "french": src("french", "french_factors.zip"),
+                "gold": src("gold", "gold_daily.csv"),
                 "pink_sheet": src("pink_sheet", "pink_sheet_monthly.xlsx"),
             },
             "regimes": {"k_regimes": 2, "n_starts": n_starts},
@@ -186,7 +196,10 @@ def write_raw_snapshot(raw_dir: Path, raw: RawSources) -> None:
     """Write raw files in their real formats through fetch_source so a manifest exists."""
     payloads = {
         "https://example.test/cpi": fred_csv("CPIAUCSL", raw.cpi).encode(),
-        "https://example.test/gs10": fred_csv("GS10", raw.gs10).encode(),
+        "https://example.test/dgs10": daily_csv("observation_date,DGS10", raw.yield_10y).encode(),
+        "https://example.test/gold": (
+            daily_csv("date,close_usd_per_troy_oz", raw.gold) + "# Source: test fixture\n"
+        ).encode(),
         "https://example.test/french": french_zip_bytes(
             french_csv_text(raw.french["Mkt-RF"] * 100, raw.french["RF"] * 100)
         ),
@@ -194,8 +207,9 @@ def write_raw_snapshot(raw_dir: Path, raw: RawSources) -> None:
     }
     filenames = {
         "cpi": "cpi.csv",
-        "gs10": "gs10.csv",
+        "dgs10": "dgs10.csv",
         "french": "french_factors.zip",
+        "gold": "gold_daily.csv",
         "pink_sheet": "pink_sheet_monthly.xlsx",
     }
     for name, filename in filenames.items():

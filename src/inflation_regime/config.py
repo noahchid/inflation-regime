@@ -22,10 +22,10 @@ class DataConfig(_Strict):
     raw_dir: Path = Path("data/raw")
     start: str = Field(default="1973-01", pattern=r"^\d{4}-\d{2}$")
     cpi: SourceConfig
-    gs10: SourceConfig
+    dgs10: SourceConfig  # daily 10Y yield; sampled at month-end
     french: SourceConfig
-    pink_sheet: SourceConfig
-    gold_column: str = "Gold"
+    gold: SourceConfig  # daily LBMA fixes; sampled at month-end
+    pink_sheet: SourceConfig  # commodities only (monthly-average spot index)
     commodity_column: str = "Total Index"
     # Months with no published CPI (e.g. 2025-10, US government shutdown), filled by
     # geometric interpolation. Any other gap still fails validation.

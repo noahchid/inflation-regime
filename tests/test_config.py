@@ -19,6 +19,8 @@ def test_base_config_loads() -> None:
     assert cfg.regimes.k_regimes == 2
     assert cfg.data.cpi.url.endswith("id=CPIAUCSL")
     assert cfg.data.commodity_column == "Total Index"
+    assert cfg.data.dgs10.url.endswith("id=DGS10")
+    assert cfg.data.gold.url == "https://goldprice.com/gold-price-history.csv"
 
 
 def test_unknown_key_rejected() -> None:

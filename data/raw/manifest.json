@@ -6,6 +6,13 @@
     "sha256": "f8ecddf53a9a9a74dda92c2c4204e6039466fcb744bc74171b73b5f6aac48119",
     "fetched_at": "2026-10-01T01:36:49+00:00"
   },
+  "dgs10": {
+    "name": "dgs10",
+    "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10",
+    "filename": "dgs10.csv",
+    "sha256": "221a99ab47fe54d245277db0fcc42f917274580a3ce590d1c0e9f9c047e11bb3",
+    "fetched_at": "2026-10-06T11:44:08+00:00"
+  },
   "french": {
     "name": "french",
     "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_CSV.zip",
@@ -13,12 +20,12 @@
     "sha256": "593f4fbef03181bc0b22ff6292f217689dd1fb79355049ca905d95b262040a66",
     "fetched_at": "2026-10-01T01:36:50+00:00"
   },
-  "gs10": {
-    "name": "gs10",
-    "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GS10",
-    "filename": "gs10.csv",
-    "sha256": "e22128f6caa50e4e7fed03a1c2d323a517bad452a2c69eab89277450fb59bc5c",
-    "fetched_at": "2026-10-01T01:36:49+00:00"
+  "gold": {
+    "name": "gold",
+    "url": "https://goldprice.com/gold-price-history.csv",
+    "filename": "gold_daily.csv",
+    "sha256": "ad108782d16b9c08ed63d601b5857b042fcf2691f77b43a1af5abee9b70af0b9",
+    "fetched_at": "2026-10-06T11:44:09+00:00"
   },
   "pink_sheet": {
     "name": "pink_sheet",

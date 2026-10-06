@@ -6,16 +6,19 @@ data:
   cpi:
     url: https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCSL
     filename: cpi.csv
-  gs10:
-    url: https://fred.stlouisfed.org/graph/fredgraph.csv?id=GS10
-    filename: gs10.csv
+  dgs10:
+    url: https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS10
+    filename: dgs10.csv
   french:
     url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_Factors_CSV.zip
     filename: french_factors.zip
+  gold:
+    # Daily LBMA fixes, CC BY 4.0, attribution: https://goldprice.com/gold-price-history
+    url: https://goldprice.com/gold-price-history.csv
+    filename: gold_daily.csv
   pink_sheet:
     url: https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Historical-Data-Monthly.xlsx
     filename: pink_sheet_monthly.xlsx
-  gold_column: Gold
   commodity_column: Total Index
   cpi_impute_months: ["2025-10"]  # BLS did not publish October 2025 CPI (shutdown)
 regimes:

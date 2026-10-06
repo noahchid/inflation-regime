@@ -5,6 +5,8 @@ import pytest
 from inflation_regime.data.parsers import (
     SourceFormatError,
     month_end_index,
+    month_end_last,
+    parse_daily_csv,
     parse_fred_csv,
     parse_french_factors,
     parse_pink_sheet,
@@ -90,3 +92,76 @@ def test_parse_pink_sheet_missing_sheet_named() -> None:
     data = pink_sheet_bytes(pd.Series([1.0], index=IDX[:1]), pd.Series([2.0], index=IDX[:1]))
     with pytest.raises(SourceFormatError, match="Annual Prices"):
         parse_pink_sheet(data, "Annual Prices", "Gold")
+
+
+DAILY_FRED = """observation_date,DGS10
+1990-01-02,7.94
+1990-01-31,8.21
+1990-02-01,8.25
+1990-02-27,8.50
+1990-02-28,.
+"""
+
+GOLDPRICE = """date,close_usd_per_troy_oz
+1990-01-02,401.0
+1990-01-31,415.0
+1990-02-28,407.5
+# Source: GoldPrice.com (LBMA fixes + Metals.dev). License: CC BY 4.0
+"""
+
+
+def test_parse_daily_csv_fred_skips_missing() -> None:
+    s = parse_daily_csv(
+        DAILY_FRED.replace("1990-02-28,.\n1990-02-27,8.50\n", "1990-02-27,8.50\n1990-02-28,.\n"),
+        "DGS10",
+    )
+    assert s.name == "DGS10"
+    assert s.index[-1] == pd.Timestamp("1990-02-27")
+    assert len(s) == 4
+
+
+def test_parse_daily_csv_ignores_comment_lines() -> None:
+    s = parse_daily_csv(GOLDPRICE, "close_usd_per_troy_oz")
+    assert len(s) == 3
+    assert s.iloc[-1] == pytest.approx(407.5)
+
+
+def test_parse_daily_csv_rejects_unsorted_or_duplicate_dates() -> None:
+    with pytest.raises(SourceFormatError, match="increasing"):
+        parse_daily_csv(DAILY_FRED.replace("1990-01-31", "1990-03-31"), "DGS10")
+
+
+def test_parse_daily_csv_names_missing_column() -> None:
+    with pytest.raises(SourceFormatError, match="DGS10"):
+        parse_daily_csv(GOLDPRICE, "DGS10")
+
+
+def test_parse_daily_csv_rejects_non_numeric_values() -> None:
+    with pytest.raises(SourceFormatError, match="non-numeric"):
+        parse_daily_csv(GOLDPRICE.replace("415.0", "4l5.0"), "close_usd_per_troy_oz")
+
+
+def test_month_end_last_takes_last_observation_of_each_month() -> None:
+    daily = pd.Series(
+        [1.0, 2.0, 3.0, 4.0],
+        index=pd.DatetimeIndex(["1990-01-10", "1990-01-31", "1990-02-15", "1990-02-27"]),
+        name="x",
+    )
+    monthly = month_end_last(daily)
+    assert list(monthly.index) == [pd.Timestamp("1990-01-31"), pd.Timestamp("1990-02-28")]
+    assert monthly.tolist() == [2.0, 4.0]
+
+
+def test_month_end_last_drops_incomplete_final_month() -> None:
+    daily = pd.Series([1.0, 2.0], index=pd.DatetimeIndex(["1990-01-31", "1990-02-05"]), name="x")
+    assert list(month_end_last(daily).index) == [pd.Timestamp("1990-01-31")]
+
+
+def test_month_end_last_rejects_stale_interior_month() -> None:
+    daily = pd.Series(
+        [1.0, 2.0, 3.0],
+        index=pd.DatetimeIndex(["1990-01-31", "1990-02-10", "1990-03-30"]),
+        name="gold",
+    )
+    with pytest.raises(SourceFormatError, match=r"gold.*1990-02"):
+        month_end_last(daily)

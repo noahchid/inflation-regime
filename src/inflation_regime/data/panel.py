@@ -10,6 +10,8 @@ from inflation_regime.config import DataConfig
 from inflation_regime.data.bonds import par_bond_returns
 from inflation_regime.data.parsers import (
     month_end_index,
+    month_end_last,
+    parse_daily_csv,
     parse_fred_csv,
     parse_french_factors,
     parse_pink_sheet,
@@ -20,7 +22,7 @@ from inflation_regime.data.snapshot import verify_snapshot
 COLUMNS = ("inflation", "cash", "equity", "bond", "gold", "commodity")
 RETURN_COLUMNS = ("cash", "equity", "bond", "gold", "commodity")
 RISKY_ASSETS = ("equity", "bond", "gold", "commodity")
-SOURCE_NAMES = ("cpi", "gs10", "french", "pink_sheet")
+SOURCE_NAMES = ("cpi", "dgs10", "french", "gold", "pink_sheet")
 MIN_MONTHS = 120
 MAX_ABS_SIMPLE_RETURN = 0.5
 MAX_ABS_MONTHLY_INFLATION = 0.05
@@ -33,7 +35,7 @@ class PanelValidationError(ValueError):
 @dataclass(frozen=True)
 class RawSources:
     cpi: pd.Series
-    gs10: pd.Series
+    yield_10y: pd.Series
     french: pd.DataFrame
     gold: pd.Series
     commodity: pd.Series
@@ -70,9 +72,9 @@ def load_raw_sources(cfg: DataConfig) -> RawSources:
         cpi=interpolate_months(
             parse_fred_csv(paths["cpi"].read_text(), "CPIAUCSL"), cfg.cpi_impute_months
         ),
-        gs10=parse_fred_csv(paths["gs10"].read_text(), "GS10"),
+        yield_10y=month_end_last(parse_daily_csv(paths["dgs10"].read_text(), "DGS10")),
         french=parse_french_factors(read_french_zip(paths["french"].read_bytes())),
-        gold=parse_pink_sheet(pink, "Monthly Prices", cfg.gold_column),
+        gold=month_end_last(parse_daily_csv(paths["gold"].read_text(), "close_usd_per_troy_oz")),
         commodity=parse_pink_sheet(pink, "Monthly Indices", cfg.commodity_column),
     )
 
@@ -91,7 +93,7 @@ def build_panel(raw: RawSources, start: str) -> pd.DataFrame:
     base_ts = start_ts - pd.offsets.MonthEnd(1)
     for name, index in (
         ("cpi", raw.cpi.index),
-        ("gs10", raw.gs10.index),
+        ("dgs10", raw.yield_10y.index),
         ("french", raw.french.index),
         ("gold", raw.gold.index),
         ("commodity", raw.commodity.index),
@@ -101,7 +103,7 @@ def build_panel(raw: RawSources, start: str) -> pd.DataFrame:
         "inflation": np.log(raw.cpi).diff(),
         "cash": np.log1p(raw.french["RF"]),
         "equity": np.log1p(raw.french["Mkt-RF"] + raw.french["RF"]),
-        "bond": np.log1p(par_bond_returns(raw.gs10)),
+        "bond": np.log1p(par_bond_returns(raw.yield_10y)),
         "gold": np.log(raw.gold).diff(),
         "commodity": np.log(raw.commodity).diff(),
     }

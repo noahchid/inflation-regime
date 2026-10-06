@@ -44,7 +44,7 @@ def test_panel_ends_at_latest_common_month() -> None:
     raw = make_raw_sources()
     shorter = RawSources(
         cpi=raw.cpi,
-        gs10=raw.gs10,
+        yield_10y=raw.yield_10y,
         french=raw.french,
         gold=raw.gold,
         commodity=raw.commodity.iloc[:-6],
@@ -58,7 +58,7 @@ def test_interior_gap_in_raw_source_is_rejected() -> None:
     gap = pd.Timestamp("1980-06-30")
     gappy = RawSources(
         cpi=raw.cpi,
-        gs10=raw.gs10,
+        yield_10y=raw.yield_10y,
         french=raw.french,
         gold=raw.gold.drop(gap),
         commodity=raw.commodity,
@@ -132,7 +132,7 @@ def test_load_raw_sources_imputes_configured_cpi_month(tmp_path: Path) -> None:
     gap = pd.Timestamp("1985-10-31")
     gappy = RawSources(
         cpi=raw.cpi.drop(gap),
-        gs10=raw.gs10,
+        yield_10y=raw.yield_10y,
         french=raw.french,
         gold=raw.gold,
         commodity=raw.commodity,
@@ -153,3 +153,12 @@ def test_load_raw_sources_rejects_snapshot_from_a_different_url(tmp_path: Path) 
     data = cfg.data.model_copy(update={"pink_sheet": moved})
     with pytest.raises(SnapshotError, match="pink_sheet"):
         load_raw_sources(data)
+
+
+def test_load_raw_sources_uses_month_end_daily_values(tmp_path: Path) -> None:
+    raw = make_raw_sources()
+    cfg = make_config(tmp_path / "raw", tmp_path / "out")
+    write_raw_snapshot(cfg.data.raw_dir, raw)  # writes a distorted mid-month value too
+    loaded = load_raw_sources(cfg.data)
+    np.testing.assert_allclose(loaded.gold, raw.gold, rtol=1e-6)
+    np.testing.assert_allclose(loaded.yield_10y, raw.yield_10y, rtol=1e-6)
