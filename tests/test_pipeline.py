@@ -119,3 +119,8 @@ def test_regime_variant_outputs(results: CoreResults) -> None:
     assert list(alloc.columns) == [*RISKY_ASSETS, "status"]
     assert list(results.vol_driven.columns) == ["full_p_elevated", "mean_only_p_elevated"]
     assert (results.vol_driven["full_p_elevated"] > 0.5).all()
+
+
+def test_core_results_expose_variant_fits(results: CoreResults) -> None:
+    assert set(results.variant_fits) == {"full", "mean_only", "variance_only"}
+    assert results.variant_fits["full"] is results.regime_fit
