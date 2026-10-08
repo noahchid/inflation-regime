@@ -3,12 +3,14 @@
 from pathlib import Path
 from typing import Annotated
 
+import pandas as pd
 import typer
 
 from inflation_regime.config import load_config
 from inflation_regime.data.panel import SOURCE_NAMES, build_panel, load_raw_sources
 from inflation_regime.data.snapshot import fetch_source
 from inflation_regime.pipeline import run_core, write_core_outputs
+from inflation_regime.stress import run_horizon_analysis, write_horizon_outputs
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -60,3 +62,26 @@ def run(config: ConfigOption = DEFAULT_CONFIG) -> None:
         f"(of {int((results.regime_fit.smoothed['elevated'] > 0.5).sum())} elevated)"
     )
     typer.echo("allocations under mean-only regimes:\n" + results.allocations_mean_only.to_string())
+
+
+@app.command()
+def simulate(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Core run plus 5-year simulation, resampled allocations, and stress tests."""
+    cfg = load_config(config)
+    panel = build_panel(load_raw_sources(cfg.data), cfg.data.start)
+    core = run_core(panel, cfg)
+    write_core_outputs(core, cfg.output_dir)
+    results = run_horizon_analysis(core, cfg)
+    write_horizon_outputs(results, cfg.output_dir)
+    pd.set_option("display.width", 160)
+    typer.echo(f"sample: {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m} ({len(panel)} months)")
+    typer.echo("point allocations (commodity = spot index proxy):")
+    typer.echo(results.point_allocations.round(3).to_string())
+    horizon = results.resampled_summary.xs("horizon", level="question")
+    typer.echo("resampled horizon allocations (mean, 90% interval):")
+    typer.echo(horizon.round(3).to_string())
+    typer.echo("regime difference (elevated - low):")
+    typer.echo(results.regime_difference.round(3).to_string())
+    model_rows = results.stress_metrics.xs(("parametric", "model"), level=("engine", "scenario"))
+    typer.echo("5-year stress metrics, model scenario, parametric engine:")
+    typer.echo(model_rows.round(3).to_string())

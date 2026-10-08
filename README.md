@@ -11,6 +11,7 @@ uv sync
 uv run inflation-regime fetch   # download raw sources into data/raw (cached, hashed)
 uv run inflation-regime build   # build + validate the monthly panel
 uv run inflation-regime run     # regimes + regime-conditional max-Sharpe allocations
+uv run inflation-regime simulate  # + 5-year Monte Carlo, resampled allocations, stress tests
 uv run pytest                   # offline test suite
 ```
 
