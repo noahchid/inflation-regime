@@ -135,3 +135,22 @@ def test_summary_layout() -> None:
     summary = ResampledAllocations(("low",), ("equity", "bond"), weights).summary()
     assert summary.loc[("low", "equity"), "mean"] == pytest.approx(0.5)
     assert summary.loc[("low", "equity"), "feasible_share"] == pytest.approx(2 / 3)
+
+
+def test_some_thin_resamples_are_skipped_and_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    import inflation_regime.optimize.resampled as resampled_module
+
+    original = resampled_module.regime_moments
+    calls = {"n": 0}
+
+    def thin_on_first_call(*args: object, **kwargs: object) -> object:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ThinRegimeError("regime 'elevated' has 3.0 effective months")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(resampled_module, "regime_moments", thin_on_first_call)
+    panel, probs = _two_regime(0.012)
+    pool = bootstrap_moment_pool(panel, probs, 20, 6.0, make_rng(12))
+    assert pool.n_failed == 1
+    assert pool.log_mean.shape[0] == 19

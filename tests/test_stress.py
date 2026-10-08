@@ -133,6 +133,7 @@ def test_write_outputs_label_proxy(results: HorizonResults, tmp_path: Path) -> N
         "fan_charts.csv",
         "uncertainty_decomposition.csv",
         "student_t_df.csv",
+        "run_diagnostics.csv",
     }
     for p in paths:
         text = p.read_text()
@@ -148,3 +149,35 @@ def test_cli_simulate(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert (tmp_path / "out" / "stress_metrics.csv").exists()
     assert "horizon" in result.output
+
+
+def test_infeasible_point_portfolios_are_excluded_and_run_completes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import inflation_regime.stress as stress_module
+    from inflation_regime.pipeline import INFEASIBLE_STATUS
+
+    original = stress_module._point_weights
+
+    def without_feasible_optima(*args: object, **kwargs: object) -> dict[str, np.ndarray]:
+        weights = original(*args, **kwargs)
+        for question in ("elevated", "static", "horizon"):
+            weights[question] = np.full(len(weights[question]), np.nan)
+        return weights
+
+    monkeypatch.setattr(stress_module, "_point_weights", without_feasible_optima)
+    out = _analysis(tmp_path, {**SMALL, "n_paths": 100, "regime_models": ["full"]})
+    status = out.point_allocations["status"]
+    for question in ("elevated", "static", "horizon"):
+        assert status.loc[("full", question)] == INFEASIBLE_STATUS
+    portfolios = set(out.stress_metrics.index.get_level_values("portfolio"))
+    assert portfolios.isdisjoint({"elevated", "static", "horizon"})
+    assert {"low", "60_40", "equal_weight"} <= portfolios
+    assert set(out.uncertainty["portfolio"]) == {"equal_weight"}
+
+
+def test_run_diagnostics_report_resample_counts(results: HorizonResults) -> None:
+    diag = results.diagnostics
+    assert list(diag.index) == ["full", "mean_only"]
+    assert list(diag.columns) == ["n_resamples", "n_used", "n_failed"]
+    assert (diag["n_used"] + diag["n_failed"] == diag["n_resamples"]).all()

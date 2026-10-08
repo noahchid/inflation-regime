@@ -52,6 +52,9 @@ BENCHMARKS: dict[str, dict[str, float]] = {
 ENGINES = ("parametric", "bootstrap")
 SCENARIOS = ("model", "all_low", "all_elevated", "switch")
 REPLAY = "replay_1970s"
+# Portfolio whose 5-year outcome spread is compared with and without parameter uncertainty:
+# the first feasible of these (benchmarks are always feasible).
+UNCERTAINTY_FOCUS = ("horizon", "static", "equal_weight")
 _POOL, _TRANSITIONS, _ASSIGN, _PATHS, _ENGINE, _SHOCKS_ONLY = range(6)
 
 Row = dict[str, float | str]
@@ -66,6 +69,7 @@ class HorizonResults:
     fan_charts: pd.DataFrame
     uncertainty: pd.DataFrame
     degrees_of_freedom: pd.DataFrame
+    diagnostics: pd.DataFrame
 
 
 def _point_weights(panel: pd.DataFrame, fit: RegimeFit, horizon: int) -> dict[str, np.ndarray]:
@@ -141,6 +145,7 @@ def run_horizon_analysis(core: CoreResults, cfg: Config) -> HorizonResults:
     fans: list[pd.DataFrame] = []
     uncertainty_rows: dict[tuple[str, str], Row] = {}
     dfs: dict[str, float] = {}
+    diagnostics: dict[str, dict[str, int]] = {}
 
     for model in sim.regime_models:
         key = list(VARIANT_SPECS).index(model)
@@ -156,6 +161,11 @@ def run_horizon_analysis(core: CoreResults, cfg: Config) -> HorizonResults:
             panel, probs, sim.n_resamples, sim.block_length, make_rng(cfg.seed, key, _POOL)
         )
         m = pool.log_mean.shape[0]
+        diagnostics[model] = {
+            "n_resamples": sim.n_resamples,
+            "n_used": m,
+            "n_failed": pool.n_failed,
+        }
         if sim.parameter_uncertainty:
             transitions = draw_transition_matrices(fit, m, make_rng(cfg.seed, key, _TRANSITIONS))
         else:
@@ -228,7 +238,7 @@ def run_horizon_analysis(core: CoreResults, cfg: Config) -> HorizonResults:
                 replay, columns, weights, sim.rebalance
             )
 
-        focus = "horizon" if "horizon" in portfolios else "static"
+        focus = next(name for name in UNCERTAINTY_FOCUS if name in portfolios)
         if sim.parameter_uncertainty:
             # The main model/parametric run already carries parameter uncertainty.
             uncertainty_rows[(model, "with_parameter_uncertainty")] = _quantile_row(
@@ -262,6 +272,7 @@ def run_horizon_analysis(core: CoreResults, cfg: Config) -> HorizonResults:
         fan_charts=pd.concat(fans),
         uncertainty=uncertainty,
         degrees_of_freedom=pd.DataFrame({"df": dfs}).rename_axis("model"),
+        diagnostics=pd.DataFrame.from_dict(diagnostics, orient="index").rename_axis("model"),
     )
 
 
@@ -279,6 +290,7 @@ def write_horizon_outputs(results: HorizonResults, out_dir: Path) -> list[Path]:
         "fan_charts.csv": results.fan_charts,
         "uncertainty_decomposition.csv": results.uncertainty,
         "student_t_df.csv": results.degrees_of_freedom,
+        "run_diagnostics.csv": results.diagnostics,
     }
     paths = []
     for name, table in tables.items():

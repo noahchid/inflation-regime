@@ -82,6 +82,8 @@ def simulate(config: ConfigOption = DEFAULT_CONFIG) -> None:
     typer.echo(horizon.round(3).to_string())
     typer.echo("regime difference (elevated - low):")
     typer.echo(results.regime_difference.round(3).to_string())
+    typer.echo("resamples used / skipped as too thin:")
+    typer.echo(results.diagnostics.to_string())
     model_rows = results.stress_metrics.xs(("parametric", "model"), level=("engine", "scenario"))
     typer.echo("5-year stress metrics, model scenario, parametric engine:")
     typer.echo(model_rows.round(3).to_string())

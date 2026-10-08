@@ -1,7 +1,13 @@
 """Resampled (bootstrap) optimization: allocation uncertainty and the regime-difference test.
 
 Each resample re-estimates regime moments from block-bootstrapped (month, regime-probability)
-pairs; regime-model uncertainty enters through transition matrices drawn separately.
+pairs; the Markov-switching model is not refitted per resample.
+
+Scope of the uncertainty captured: regime-conditional weights and the regime-difference test
+reflect moment-estimation uncertainty only, conditional on the point fit's smoothed regime
+probabilities. Transition-matrix draws (regime-model uncertainty) affect only the horizon
+question; today's regime probabilities are held fixed. Intervals for the regime-difference
+test are therefore likely narrower than a full refit bootstrap would give.
 """
 
 from collections.abc import Sequence
