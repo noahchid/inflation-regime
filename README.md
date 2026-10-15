@@ -12,6 +12,7 @@ uv run inflation-regime fetch   # download raw sources into data/raw (cached, ha
 uv run inflation-regime build   # build + validate the monthly panel
 uv run inflation-regime run     # regimes + regime-conditional max-Sharpe allocations
 uv run inflation-regime simulate  # + 5-year Monte Carlo, resampled allocations, stress tests
+uv run inflation-regime forecast  # walk-forward ARIMA vs Markov-switching forecast comparison
 uv run pytest                   # offline test suite
 ```
 

@@ -9,7 +9,13 @@ import typer
 from inflation_regime.config import load_config
 from inflation_regime.data.panel import SOURCE_NAMES, build_panel, load_raw_sources
 from inflation_regime.data.snapshot import fetch_source
+from inflation_regime.forecast.walkforward import (
+    evaluate_forecasts,
+    walk_forward_forecasts,
+    write_forecast_outputs,
+)
 from inflation_regime.pipeline import run_core, write_core_outputs
+from inflation_regime.regimes.markov import annualized_inflation_pct
 from inflation_regime.stress import run_horizon_analysis, write_horizon_outputs
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -87,3 +93,19 @@ def simulate(config: ConfigOption = DEFAULT_CONFIG) -> None:
     model_rows = results.stress_metrics.xs(("parametric", "model"), level=("engine", "scenario"))
     typer.echo("5-year stress metrics, model scenario, parametric engine:")
     typer.echo(model_rows.round(3).to_string())
+
+
+@app.command()
+def forecast(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Walk-forward ARIMA vs Markov-switching inflation forecasts and their evaluation."""
+    cfg = load_config(config)
+    panel = build_panel(load_raw_sources(cfg.data), cfg.data.start)
+    y = annualized_inflation_pct(panel["inflation"])
+    forecasts = walk_forward_forecasts(y, cfg.forecast, cfg.seed)
+    evaluation = evaluate_forecasts(forecasts, cfg.forecast.horizons, cfg.forecast.pit_bins)
+    write_forecast_outputs(forecasts, evaluation, cfg.output_dir)
+    pd.set_option("display.width", 160)
+    typer.echo("forecast accuracy (annualized monthly inflation, pp):")
+    typer.echo(evaluation.accuracy.round(3).to_string())
+    typer.echo("Diebold-Mariano (positive = MS more accurate):")
+    typer.echo(evaluation.dm.round(4).to_string())
