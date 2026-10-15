@@ -18,6 +18,7 @@ from inflation_regime.forecast.walkforward import (
 )
 from inflation_regime.pipeline import run_core, write_core_outputs
 from inflation_regime.regimes.markov import annualized_inflation_pct
+from inflation_regime.robustness import run_robustness, write_robustness_outputs
 from inflation_regime.stress import run_horizon_analysis, write_horizon_outputs
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -136,3 +137,26 @@ def backtest(
     typer.echo("performance by period (realized-inflation labels are ex post):")
     typer.echo(results.period_performance.round(3).to_string())
     typer.echo(f"write-up -> {report}")
+
+
+@app.command()
+def robustness(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Robustness grid over regime definitions and simulation settings."""
+    cfg = load_config(config)
+    raw = load_raw_sources(cfg.data)
+    panel = build_panel(raw, cfg.data.start)
+    core = run_core(panel, cfg)
+    results = run_robustness(core, raw.cpi, cfg)
+    write_robustness_outputs(results, cfg.output_dir)
+    pd.set_option("display.width", 200)
+    shown = [
+        c
+        for c in results.regimes.columns
+        if c in ("status", "elevated_share", "current_top_prob", "regime_dependent_assets")
+        or c.startswith("horizon_")
+        or c.startswith("share_top_")
+    ]
+    typer.echo("regime definitions:")
+    typer.echo(results.regimes[shown].round(3).to_string())
+    typer.echo("simulation-setting sensitivity (primary model, horizon portfolio):")
+    typer.echo(results.sensitivity.round(3).to_string())

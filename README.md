@@ -14,6 +14,7 @@ uv run inflation-regime run     # regimes + regime-conditional max-Sharpe alloca
 uv run inflation-regime simulate  # + 5-year Monte Carlo, resampled allocations, stress tests
 uv run inflation-regime forecast  # walk-forward ARIMA vs Markov-switching forecast comparison
 uv run inflation-regime backtest  # walk-forward regime-aware vs static / 60-40 / equal weight
+uv run inflation-regime robustness  # regime definitions x simulation settings grid
 uv run pytest                   # offline test suite
 ```
 
