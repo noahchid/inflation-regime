@@ -163,6 +163,18 @@ def test_write_and_cli(results: BacktestResults, tmp_path: Path) -> None:
     raw["backtest"] = {**BT, "first_decision": "1985-01"}
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(raw))
-    result = CliRunner().invoke(app, ["backtest", "--config", str(path)])
+    result = CliRunner().invoke(
+        app, ["backtest", "--config", str(path), "--report", str(tmp_path / "BACKTEST.md")]
+    )
     assert result.exit_code == 0, result.output
     assert "sharpe" in result.output
+
+
+def test_decision_log_records_inflation_known_at_decision(
+    panel: pd.DataFrame, results: BacktestResults
+) -> None:
+    decision = results.weights.index.get_level_values("decision")[0]
+    window = panel["inflation"].loc[:decision].iloc[-12:]
+    expected = 100 * np.expm1(window.sum())
+    logged = results.weights.loc[(decision, "regime_full"), "yoy_inflation"]
+    assert logged == pytest.approx(expected)

@@ -196,6 +196,8 @@ def run_backtest(panel: pd.DataFrame, cfg: Config) -> BacktestResults:
     for pos in decision_positions(index, bt.first_decision, bt.hold_months):
         train = panel.iloc[: pos + 1]
         hold = slice(pos + 1, min(pos + 1 + bt.hold_months, len(index)))
+        # Year-over-year CPI inflation known at the decision date (for the decision log).
+        yoy_now = 100.0 * float(np.expm1(train["inflation"].iloc[-12:].sum()))
         chosen: dict[str, tuple[np.ndarray, str, float]] = {
             f"regime_{m}": regime_weights(train, m, bt, cfg.seed) for m in bt.regime_models
         }
@@ -213,6 +215,7 @@ def run_backtest(panel: pd.DataFrame, cfg: Config) -> BacktestResults:
                 **dict(zip(RISKY_ASSETS, w.tolist(), strict=True)),
                 "source": source,
                 "p_elevated": p_top,
+                "yoy_inflation": yoy_now,
                 "turnover": turnover,
             }
             pieces[strategy].append(pd.Series(simple[hold] @ w, index=index[hold]))
