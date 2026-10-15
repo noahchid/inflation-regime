@@ -7,6 +7,7 @@ from inflation_regime.regimes.thresholds import (
     count_transition_matrix,
     labels_to_probabilities,
     relative_regime,
+    threshold_fit,
     yoy_inflation_pct,
 )
 
@@ -62,3 +63,22 @@ def test_count_transition_matrix() -> None:
 def test_count_transition_matrix_never_left_state() -> None:
     with pytest.raises(ValueError, match="elevated"):
         count_transition_matrix(pd.Series([0, 0, 0, 1], index=_idx(4)))
+
+
+def test_threshold_fit() -> None:
+    labels = pd.Series([0, 0, 1, 1, 1, 0], index=_idx(6))
+    inflation = pd.Series([2.0, 3.0, 7.0, 8.0, 9.0, 2.5], index=_idx(6))
+    fit = threshold_fit(labels, inflation, prior=1.0)
+    assert fit.labels == ("low", "elevated")
+    np.testing.assert_allclose(fit.transition, [[0.5, 0.5], [2 / 5, 3 / 5]])
+    np.testing.assert_allclose(fit.transition_dirichlet, [[2.0, 2.0], [2.0, 3.0]])
+    np.testing.assert_allclose(fit.means, [2.5, 8.0])
+    pd.testing.assert_frame_equal(fit.smoothed, fit.filtered)
+    np.testing.assert_allclose(fit.current_probabilities(), [1.0, 0.0])
+    assert np.isnan(fit.bic)
+
+
+def test_threshold_fit_requires_every_regime() -> None:
+    labels = pd.Series([0, 0, 0], index=_idx(3))
+    with pytest.raises(ValueError, match="elevated"):
+        threshold_fit(labels, pd.Series([1.0, 2.0, 3.0], index=_idx(3)))

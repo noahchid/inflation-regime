@@ -100,3 +100,18 @@ def test_per_path_transition_matrices_are_used() -> None:
 def test_forced_paths() -> None:
     np.testing.assert_array_equal(constant_regime_paths(2, 3, 1), [[1, 1, 1], [1, 1, 1]])
     np.testing.assert_array_equal(switch_regime_paths(1, 5, 0, 1, 2), [[0, 0, 1, 1, 1]])
+
+
+def test_dirichlet_draws_for_threshold_fits() -> None:
+    from inflation_regime.regimes.thresholds import threshold_fit
+
+    labels = pd.Series([0] * 40 + [1] * 20 + [0] * 40, index=pd.RangeIndex(100))
+    fit = threshold_fit(labels, pd.Series(np.where(labels == 1, 8.0, 2.0)), prior=1.0)
+    draws = draw_transition_matrices(fit, 20_000, make_rng(8))
+    alpha = fit.transition_dirichlet
+    assert alpha is not None
+    np.testing.assert_allclose(draws.sum(axis=2), 1.0)
+    np.testing.assert_allclose(
+        draws.mean(axis=0), alpha / alpha.sum(axis=1, keepdims=True), atol=0.01
+    )
+    assert np.all(draws > 0)  # Dirichlet draws never produce absorbing states

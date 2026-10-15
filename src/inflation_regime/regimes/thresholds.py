@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from inflation_regime.regimes.markov import REGIME_LABELS
+from inflation_regime.regimes.markov import REGIME_LABELS, RegimeFit
 
 
 def yoy_inflation_pct(log_inflation: pd.Series) -> pd.Series:
@@ -40,3 +40,33 @@ def count_transition_matrix(labels: pd.Series, k: int = 2, prior: float = 0.0) -
         if total == 0:
             raise ValueError(f"regime '{REGIME_LABELS[k][i]}' is never left; cannot estimate row")
     return np.asarray(counts / totals[:, None])
+
+
+def threshold_fit(
+    labels: pd.Series, inflation_pct: pd.Series, k: int = 2, prior: float = 1.0
+) -> RegimeFit:
+    """A RegimeFit from hard threshold labels, so threshold definitions reuse the MS pipeline."""
+    states = labels.to_numpy(dtype=int)
+    names = REGIME_LABELS[k]
+    y = inflation_pct.reindex(labels.index).to_numpy(dtype=float)
+    for r in range(k):
+        if not np.any(states == r):
+            raise ValueError(f"regime '{names[r]}' has no months under this definition")
+    counts = np.zeros((k, k))
+    np.add.at(counts, (states[:-1], states[1:]), 1.0)
+    probs = labels_to_probabilities(labels, k)
+    return RegimeFit(
+        labels=names,
+        smoothed=probs,
+        filtered=probs.copy(),
+        transition=count_transition_matrix(labels, k, prior=prior),
+        means=np.array([y[states == r].mean() for r in range(k)]),
+        variances=np.array([y[states == r].var() for r in range(k)]),
+        llf=float("nan"),
+        aic=float("nan"),
+        bic=float("nan"),
+        raw_params=pd.Series(dtype=float),
+        raw_cov=pd.DataFrame(dtype=float),
+        state_order=tuple(range(k)),
+        transition_dirichlet=counts + prior,
+    )

@@ -125,3 +125,24 @@ def test_reordering_when_raw_state_zero_is_high_mean() -> None:
     np.testing.assert_allclose(fit.expected_durations, res.expected_durations[[1, 0]], rtol=1e-8)
     np.testing.assert_allclose(fit.smoothed["low"], res.smoothed_marginal_probabilities[1])
     np.testing.assert_allclose(fit.filtered["elevated"], res.filtered_marginal_probabilities[0])
+
+
+def _ar_regime_series(n: int, seed: int, phi: float = 0.5) -> pd.Series:
+    rng = np.random.default_rng(seed)
+    s = simulate_markov_chain(TRUE_P, n, rng)
+    y = np.empty(n)
+    deviation = 0.0
+    for t in range(n):
+        deviation = phi * deviation + TRUE_SDS[s[t]] * rng.standard_normal()
+        y[t] = TRUE_MEANS[s[t]] + deviation
+    return pd.Series(y, index=pd.date_range("1900-01-31", periods=n, freq="ME"))
+
+
+def test_ar1_variant_recovers_persistence() -> None:
+    y = _ar_regime_series(3000, seed=4)
+    fit = fit_markov_switching(y, n_starts=3, seed=0, order=1)
+    se = float(np.sqrt(fit.raw_cov.loc["ar.L1", "ar.L1"]))
+    assert abs(float(fit.raw_params["ar.L1"]) - 0.5) < 4 * se
+    assert fit.smoothed.index[0] == y.index[1]  # one month lost to the lag
+    assert fit.means[0] < fit.means[1]
+    assert fit.transition_dirichlet is None
