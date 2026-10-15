@@ -6,6 +6,7 @@ from typing import Annotated
 import pandas as pd
 import typer
 
+from inflation_regime.backtest import run_backtest, write_backtest_outputs
 from inflation_regime.config import load_config
 from inflation_regime.data.panel import SOURCE_NAMES, build_panel, load_raw_sources
 from inflation_regime.data.snapshot import fetch_source
@@ -109,3 +110,20 @@ def forecast(config: ConfigOption = DEFAULT_CONFIG) -> None:
     typer.echo(evaluation.accuracy.round(3).to_string())
     typer.echo("Diebold-Mariano (positive = MS more accurate):")
     typer.echo(evaluation.dm.round(4).to_string())
+
+
+@app.command()
+def backtest(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Walk-forward backtest of regime-aware allocations against benchmarks."""
+    cfg = load_config(config)
+    panel = build_panel(load_raw_sources(cfg.data), cfg.data.start)
+    results = run_backtest(panel, cfg)
+    write_backtest_outputs(results, cfg.output_dir)
+    pd.set_option("display.width", 160)
+    first, last = results.returns.index[0], results.returns.index[-1]
+    typer.echo(f"out-of-sample: {first:%Y-%m} to {last:%Y-%m} ({len(results.returns)} months)")
+    typer.echo(results.summary.round(3).to_string())
+    typer.echo("Sharpe difference vs benchmarks (90% bootstrap interval):")
+    typer.echo(results.sharpe_tests.round(3).to_string())
+    typer.echo("performance by period (realized-inflation labels are ex post):")
+    typer.echo(results.period_performance.round(3).to_string())
