@@ -89,7 +89,8 @@ def test_findings_state_every_comparison_with_correct_verdict(
         line = next(
             text for text in findings.splitlines() if f"`{strategy}` vs `{benchmark}`" in text
         )
-        assert f"{row['sharpe_diff']:+.2f}" in line
+        assert f"{row['sharpe_diff']:+.3f}" in line
+        assert f"{row['lower']:+.3f} to {row['upper']:+.3f}" in line
         verdict = "significant at 5%" if row["p_value"] < 0.05 else "not significant at 5%"
         assert verdict in line
     assert len(results.sharpe_tests) == 2 * len(BENCHMARK_STRATEGIES)
@@ -175,3 +176,75 @@ def test_findings_list_elevated_calls_with_inflation_at_decision(
     line = next(text for text in findings.splitlines() if "elevated regime" in text)
     for decision, row in calls.iterrows():
         assert f"{decision:%Y-%m} (YoY CPI {row['yoy_inflation']:.1f}%)" in line
+
+
+def test_safeguards_describe_probabilities_and_release_lag_accurately(report: str) -> None:
+    safeguards = report.split("## Look-ahead safeguards")[1].split("## Strategies")[0]
+    assert "never smoothed" not in safeguards
+    assert "smoothed within the training window" in safeguards
+    assert "release lag" in safeguards
+
+
+def test_no_hard_coded_data_facts(setup: tuple[BacktestResults, Config]) -> None:
+    results, cfg = setup
+    data = cfg.data.model_copy(update={"start": "1975-01", "cpi_impute_months": ()})
+    text = render_backtest_report(results, cfg.model_copy(update={"data": data}))
+    assert "1973" not in text
+    assert "October 2025" not in text
+    assert "1975-01" in text
+
+
+def test_summary_is_balanced(setup: tuple[BacktestResults, Config], report: str) -> None:
+    results, _ = setup
+    summary = report.split("## Summary")[1].split("## Question")[0]
+    for strategy in ("regime_full", "60_40"):
+        assert f"{100 * results.summary.loc[strategy, 'ann_real_return']:.1f}%" in summary
+        assert f"{100 * results.summary.loc[strategy, 'ann_return']:.1f}%" in summary
+
+
+def test_intervals_match_the_five_percent_verdict(report: str) -> None:
+    assert "95% bootstrap interval" in report
+    assert "90%" not in report.split("## Findings")[1]
+
+
+def test_low_regime_share_is_computed(setup: tuple[BacktestResults, Config], report: str) -> None:
+    results, _ = setup
+    p = results.weights.xs("regime_full", level="strategy")["p_elevated"]
+    assert f"{int((p <= 0.5).sum())} of {len(p)} decisions" in report.split("## Limitations")[1]
+
+
+def test_multiple_comparisons_disclosed(setup: tuple[BacktestResults, Config], report: str) -> None:
+    results, _ = setup
+    limitations = report.split("## Limitations")[1]
+    assert f"{len(results.sharpe_tests)} comparisons" in limitations
+
+
+def test_mean_only_primary_has_no_variance_claim(tmp_path_factory: pytest.TempPathFactory) -> None:
+    tmp = tmp_path_factory.mktemp("btr_mean")
+    raw = make_config(tmp / "raw", tmp / "out").model_dump(mode="json")
+    raw["backtest"] = {
+        "first_decision": "1995-01",
+        "hold_months": 60,
+        "n_starts": 2,
+        "n_bootstrap": 200,
+        "regime_models": ["mean_only"],
+    }
+    cfg = Config.model_validate(raw)
+    text = render_backtest_report(run_backtest(make_synthetic_panel(480, seed=7), cfg), cfg)
+    assert "larger variance" not in text
+    assert "`regime_mean_only`" in text
+
+
+def test_timeline_columns_align(report: str) -> None:
+    block = report.split("## Protocol")[1].split("```")[1]
+    rows = [line for line in block.splitlines() if "│" in line]
+    positions = {tuple(i for i, ch in enumerate(row) if ch == "│") for row in rows}
+    assert len(rows) == 3 and len(positions) == 1
+
+
+def test_one_decimal_never_prints_negative_zero() -> None:
+    from inflation_regime.backtest_report import one_decimal
+
+    assert one_decimal(-0.01) == "0.0"
+    assert one_decimal(-0.06) == "-0.1"
+    assert one_decimal(7.25) == "7.2" or one_decimal(7.25) == "7.3"

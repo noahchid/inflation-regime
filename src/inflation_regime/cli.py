@@ -132,7 +132,7 @@ def backtest(
     first, last = results.returns.index[0], results.returns.index[-1]
     typer.echo(f"out-of-sample: {first:%Y-%m} to {last:%Y-%m} ({len(results.returns)} months)")
     typer.echo(results.summary.round(3).to_string())
-    typer.echo("Sharpe difference vs benchmarks (90% bootstrap interval):")
+    typer.echo("Sharpe difference vs benchmarks (95% bootstrap interval):")
     typer.echo(results.sharpe_tests.round(3).to_string())
     typer.echo("performance by period (realized-inflation labels are ex post):")
     typer.echo(results.period_performance.round(3).to_string())

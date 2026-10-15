@@ -52,6 +52,7 @@ backtest:
   block_length: 6.0
   attribution_threshold: 4.0
   episodes: [["2021-01", "2023-12"]]
+  signal_lag_months: 1
 robustness:
   n_paths: 2000
   n_resamples: 200

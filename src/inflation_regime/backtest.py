@@ -2,17 +2,20 @@
 
 Protocol (one decision every `hold_months`, starting at `first_decision`):
 
-1. Training window: every panel month up to and including the decision month `t`.
+1. Training window: every panel month up to `t - signal_lag_months` (CPI for month t is
+   only published in month t+1, so the default lag of one month keeps the information set
+   to what was actually available at the decision date).
 2. Re-estimate the regime model on that window only (multi-start MS fit), then the
    probability-weighted regime moments and the unconditional moments.
 3. Horizon-optimal weights: tangency portfolio of the regime-mixture moments over the next
-   `horizon_months`, starting from the filtered (real-time) regime probabilities at `t`.
+   `horizon_months`, starting from the filtered regime probabilities at the end of the
+   window projected forward `signal_lag_months` steps (a nowcast for `t`).
    Fallbacks, recorded in the decision log: static weights if the horizon problem is
    infeasible or a regime is too thin to estimate; equal weight if static is infeasible too.
 4. Hold the target weights for months `t+1 .. t+hold_months`, rebalancing monthly; no
    transaction costs.
 
-Nothing after `t` enters step 2 or 3 (pinned by a corruption test). Realized-inflation
+Nothing published after `t` enters step 2 or 3 (pinned by corruption tests). Realized-inflation
 period labels in `period_performance` are applied ex post, for attribution only.
 """
 
@@ -80,12 +83,17 @@ def regime_weights(
         switching_mean=switching_mean,
         switching_variance=switching_variance,
     )
-    p_top = float(fit.current_probabilities()[-1])
+    # The window ends `signal_lag_months` before the decision (CPI release lag); project the
+    # last filtered probabilities forward to nowcast the regime at the decision date.
+    nowcast = fit.current_probabilities() @ np.linalg.matrix_power(
+        fit.transition, cfg.signal_lag_months
+    )
+    p_top = float(nowcast[-1])
     try:
         weights = point_weights(
             train,
             fit.smoothed,
-            fit.current_probabilities(),
+            nowcast,
             fit.transition,
             cfg.horizon_months,
             RISKY_ASSETS,
@@ -111,6 +119,7 @@ def sharpe_difference_test(
     n_bootstrap: int,
     block_length: float,
     rng: np.random.Generator,
+    level: float = 0.95,
 ) -> dict[str, float]:
     ea, eb = np.asarray(r_a) - cash, np.asarray(r_b) - cash
     observed = annualized_sharpe(ea) - annualized_sharpe(eb)
@@ -119,11 +128,13 @@ def sharpe_difference_test(
     for b in range(n_bootstrap):
         idx = stationary_bootstrap_indices(n, n, block_length, rng)
         draws[b] = annualized_sharpe(ea[idx]) - annualized_sharpe(eb[idx])
-    lower, upper = np.percentile(draws, [5.0, 95.0])
-    if observed == 0.0:
-        p_value = 1.0
-    else:
-        p_value = float(np.mean(np.abs(draws - observed) >= abs(observed)))
+    tail = (1.0 - level) / 2.0 * 100.0
+    lower, upper = np.percentile(draws, [tail, 100.0 - tail])
+    # Two-sided p-value by inverting the same percentile bootstrap that gives the interval,
+    # so "interval excludes zero" and "p < 1 - level" always agree.
+    share_below = float(np.mean(draws <= 0.0))
+    share_above = float(np.mean(draws >= 0.0))
+    p_value = min(1.0, 2.0 * min(share_below, share_above))
     return {
         "sharpe_diff": observed,
         "lower": float(lower),
@@ -194,7 +205,8 @@ def run_backtest(panel: pd.DataFrame, cfg: Config) -> BacktestResults:
     weight_rows: dict[tuple[pd.Timestamp, str], dict[str, float | str]] = {}
     previous: dict[str, np.ndarray] = {}
     for pos in decision_positions(index, bt.first_decision, bt.hold_months):
-        train = panel.iloc[: pos + 1]
+        # Information set: data published by the decision date, i.e. through t - lag.
+        train = panel.iloc[: pos + 1 - bt.signal_lag_months]
         hold = slice(pos + 1, min(pos + 1 + bt.hold_months, len(index)))
         # Year-over-year CPI inflation known at the decision date (for the decision log).
         yoy_now = 100.0 * float(np.expm1(train["inflation"].iloc[-12:].sum()))

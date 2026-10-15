@@ -84,6 +84,8 @@ class BacktestConfig(_Strict):
     block_length: float = Field(default=6.0, ge=1.0)
     attribution_threshold: float = 4.0
     episodes: tuple[tuple[Month, Month], ...] = (("2021-01", "2023-12"),)
+    # CPI for month t is published mid t+1: decisions at t estimate on data through t - lag.
+    signal_lag_months: int = Field(default=1, ge=0)
 
 
 class RobustnessConfig(_Strict):

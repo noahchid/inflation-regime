@@ -174,7 +174,50 @@ def test_decision_log_records_inflation_known_at_decision(
     panel: pd.DataFrame, results: BacktestResults
 ) -> None:
     decision = results.weights.index.get_level_values("decision")[0]
-    window = panel["inflation"].loc[:decision].iloc[-12:]
+    # Known at the decision: CPI through the previous month (one-month release lag).
+    window = panel["inflation"].loc[:decision].iloc[-13:-1]
     expected = 100 * np.expm1(window.sum())
     logged = results.weights.loc[(decision, "regime_full"), "yoy_inflation"]
     assert logged == pytest.approx(expected)
+
+
+def test_decision_ignores_inflation_published_after_the_decision(
+    panel: pd.DataFrame, results: BacktestResults, tmp_path: Path
+) -> None:
+    # CPI for month t is released in mid t+1: with the default one-month signal lag, changing
+    # only the decision month's inflation must not change that decision.
+    decision = results.weights.index.get_level_values("decision")[1]
+    corrupted = panel.copy()
+    corrupted.loc[decision, "inflation"] += 0.02
+    again = run_backtest(corrupted, _cfg(tmp_path))
+    pd.testing.assert_frame_equal(results.weights.loc[decision], again.weights.loc[decision])
+
+
+def test_signal_lag_default_is_one_month() -> None:
+    from inflation_regime.config import BacktestConfig
+
+    assert BacktestConfig().signal_lag_months == 1
+
+
+def test_sharpe_interval_level() -> None:
+    rng = make_rng(4)
+    a = 0.008 + 0.04 * rng.standard_normal(240)
+    b = 0.006 + 0.03 * rng.standard_normal(240)
+    cash = np.full(240, 0.003)
+    wide = sharpe_difference_test(a, b, cash, 400, 6.0, make_rng(5))
+    narrow = sharpe_difference_test(a, b, cash, 400, 6.0, make_rng(5), level=0.90)
+    assert wide["lower"] < narrow["lower"] and wide["upper"] > narrow["upper"]
+
+
+def test_sharpe_interval_and_p_value_always_agree() -> None:
+    # The interval excludes zero exactly when p < 0.05 (p inverts the same percentile
+    # bootstrap), so the write-up can never show a "significant" interval with "p > 0.05".
+    # Seed 104 reaches a case (shift 0.00175) where a re-centered p-value disagreed.
+    rng = make_rng(104)
+    cash = np.full(240, 0.003)
+    for shift in np.linspace(0.0005, 0.003, 11)[:6]:
+        a = 0.007 + shift + 0.035 * rng.standard_normal(240)
+        b = 0.007 + 0.6 * (a - 0.007 - shift) + 0.02 * rng.standard_normal(240)
+        out = sharpe_difference_test(a, b, cash, 500, 6.0, make_rng(10))
+        excludes_zero = out["lower"] > 0 or out["upper"] < 0
+        assert excludes_zero == (out["p_value"] < 0.05), out

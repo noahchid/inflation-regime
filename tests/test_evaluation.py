@@ -79,3 +79,32 @@ def test_pit_uniformity() -> None:
     assert counts.sum() == 2000 and len(counts) == 10
     assert p_good > 0.01
     assert pit_uniformity(bad, 10)[1] < 1e-6
+
+
+def test_rectangular_kernel() -> None:
+    x = make_rng(6).normal(size=300)
+    c = x - x.mean()
+    n = len(c)
+    expected = c @ c / n + 2 * sum(c[j:] @ c[:-j] / n for j in (1, 2))
+    assert newey_west_variance(x, 2, kernel="rectangular") == pytest.approx(expected)
+
+
+def test_diebold_mariano_uses_rectangular_long_run_variance() -> None:
+    rng = make_rng(7)
+    shocks = rng.normal(size=600)
+    e_a = np.convolve(shocks, np.ones(12), mode="valid")  # overlapping 12-step errors
+    e_b = 0.9 * e_a + 0.3 * rng.normal(size=len(e_a))
+    stat, _ = diebold_mariano(e_a, e_b, 12)
+    d = e_a**2 - e_b**2
+    n, h = len(d), 12
+    manual = d.mean() / np.sqrt(newey_west_variance(d, h - 1, kernel="rectangular") / n)
+    manual *= np.sqrt((n + 1 - 2 * h + h * (h - 1) / n) / n)
+    assert stat == pytest.approx(manual)
+
+
+def test_diebold_mariano_falls_back_when_rectangular_variance_is_not_positive() -> None:
+    d_like = np.tile([1.0, -1.0], 100) + 0.01  # strong negative autocorrelation
+    e_a = np.sqrt(np.abs(d_like) + 1.0)
+    e_b = np.sqrt(np.abs(d_like) + 1.0 - d_like)
+    stat, p = diebold_mariano(e_a, e_b, 3)
+    assert np.isfinite(stat) and np.isfinite(p)

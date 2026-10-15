@@ -4,31 +4,32 @@ Out-of-sample period: **1990-02 to 2026-08** (439 months, 37 decisions every 12 
 
 ## Summary
 
-Over 439 out-of-sample months the highest Sharpe ratio belongs to `60_40` (0.694). The primary regime-aware strategy `regime_full` has a Sharpe ratio of 0.642 against 0.694 for 60/40: a difference of -0.05 (90% bootstrap interval -0.22 to +0.11, p = 0.580), not significant at 5%. It did so with a maximum drawdown of 15.2% against 28.8% for 60/40, at 7.0% versus 9.4% annual volatility.
+Over 439 out-of-sample months the highest Sharpe ratio belongs to `60_40` (0.694). The primary regime-aware strategy `regime_full` has a Sharpe ratio of 0.653 against 0.694 for 60/40: a difference of -0.042 (95% bootstrap interval -0.207 to +0.123, p = 0.632), not significant at 5%. `regime_full` returned 7.2% a year (4.4% after inflation) against 9.1% (6.3%) for 60/40, with a maximum drawdown of 16.7% against 28.8% and annual volatility of 7.0% against 9.4%. In the 59 months with realized inflation above 4%, its real return was -3.6% a year against -4.3% for 60/40.
 
 ## Question
 
-Would an investor who, each year, re-estimated an inflation-regime model on the data available at the time and held the resulting horizon-optimal portfolio, have earned a better risk-adjusted return than (a) the same optimizer ignoring regimes, (b) a 60/40 portfolio, or (c) equal weights across the four assets? The backtest answers this without using any information from after each decision date.
+Would an investor who, each year, re-estimated an inflation-regime model on the data available at the time and held the resulting horizon-optimal portfolio, have earned a better risk-adjusted return than (a) the same optimizer ignoring regimes, (b) a 60/40 portfolio, or (c) equal weights across the four assets? The backtest answers this using only data that had been published by each decision date.
 
 ## Protocol
 
 At each decision date *t* (first: 1990-01; then every 12 months):
 
-1. **Training window.** All panel months from 1973-01 up to and including *t* (an expanding window).
+1. **Training window.** All panel months from 1973-01 up to *t*−1 (an expanding window). CPI for a month is published in the following month, so a 1-month release lag keeps the window to data available at *t*.
 2. **Regime model.** Re-fit the Markov-switching model on that window (5 random starts, keep the maximum likelihood). Regime-conditional moments are probability-weighted with Ledoit-Wolf shrinkage; the regime-blind benchmark uses unconditional moments of the same window.
-3. **Weights.** Long-only maximum-Sharpe weights for the mixture of regime moments expected over the next 60 months, starting from the *filtered* (real-time) regime probabilities at *t* and the estimated transition matrix. If that problem is infeasible (no asset beats cash) or a regime is too thin to estimate, the strategy falls back to static weights, then to equal weights; every fallback is recorded in the decision log.
+3. **Weights.** Long-only maximum-Sharpe weights for the mixture of regime moments expected over the next 60 months, starting from the *filtered* regime probabilities at the end of the window projected 1 month(s) forward with the estimated transition matrix (a nowcast for *t*). If that problem is infeasible (no asset beats cash) or a regime is too thin to estimate, the strategy falls back to static weights, then to equal weights; every fallback is recorded in the decision log.
 4. **Holding.** Hold the target weights for months *t*+1 to *t*+12, rebalancing to target monthly. Returns are simple monthly total returns; no transaction costs.
 
 ```
-data:   1973 ───────────────── t │ t+1 ……………… t+12 │ t+13 …
-        [ training window (≤ t) ]│[ hold weights   ]│
-        fit regimes + moments    │ realized returns │ next decision at t+12
+data: │ 1973-01 … t−1         │ t      │ t+1 … t+12
+      │ training window       │ decide │ hold weights
+      │ fit regimes + moments │        │ realized returns; next decision at t+12
 ```
 
 ## Look-ahead safeguards
 
-- The training window is sliced *before* any estimation; nothing dated after *t* is passed to the regime fit, the moments, or the optimizer.
-- Allocations use filtered regime probabilities (which condition only on data up to *t*), never smoothed probabilities (which condition on the whole window).
+- The training window is sliced *before* any estimation and ends at *t*−1, so nothing published after *t* (allowing a 1-month CPI release lag) reaches the regime fit, the moments, or the optimizer.
+- The current regime comes from *filtered* probabilities (conditioning only on data up to the end of the window). Regime moments are weighted by probabilities smoothed within the training window, which also use only data inside the window.
+- `tests/test_backtest.py::test_decision_ignores_inflation_published_after_the_decision` changes only the decision month's CPI and asserts the decision is unchanged.
 - `tests/test_backtest.py::test_no_look_ahead` perturbs every observation after the first decision date and asserts the decision's weights are unchanged.
 - Realized-inflation labels in the *performance by inflation environment* table are applied ex post, for attribution only; they never feed a decision.
 
@@ -45,7 +46,7 @@ data:   1973 ───────────────── t │ t+1 …�
 ## Statistics
 
 - **Sharpe ratio:** mean monthly return in excess of the 1-month T-bill × 12, divided by the monthly standard deviation of excess returns × √12.
-- **Sharpe difference test:** paired stationary block bootstrap of the monthly returns (mean block 6 months, 2000 resamples), which keeps the two strategies' months aligned and preserves serial dependence. The interval is the 5th–95th percentile of the bootstrap differences; the two-sided p-value is the share of re-centered bootstrap differences at least as extreme as the observed one.
+- **Sharpe difference test:** paired stationary block bootstrap of the monthly returns (mean block 6 months, 2000 resamples), which keeps the two strategies' months aligned and preserves serial dependence. The 95% interval is the 2.5th–97.5th percentile of the bootstrap differences, matching the 5% significance level; the two-sided p-value inverts the same bootstrap distribution (twice the smaller share of differences on either side of zero), so the interval excludes zero exactly when p < 0.05.
 - **Max drawdown:** largest peak-to-trough fall in nominal wealth.
 - **Turnover:** half the sum of absolute target-weight changes at a decision.
 
@@ -55,9 +56,9 @@ data:   1973 ───────────────── t │ t+1 …�
 
 | strategy | ann_return | ann_real_return | ann_volatility | sharpe | max_drawdown | n_months | avg_decision_turnover |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| regime_full | 0.071 | 0.044 | 0.070 | 0.642 | 0.152 | 439 | 0.068 |
-| regime_mean_only | 0.072 | 0.045 | 0.069 | 0.663 | 0.169 | 439 | 0.072 |
-| static_optimum | 0.070 | 0.042 | 0.070 | 0.617 | 0.178 | 439 | 0.055 |
+| regime_full | 0.072 | 0.044 | 0.070 | 0.653 | 0.167 | 439 | 0.054 |
+| regime_mean_only | 0.072 | 0.044 | 0.069 | 0.658 | 0.179 | 439 | 0.067 |
+| static_optimum | 0.069 | 0.041 | 0.070 | 0.606 | 0.189 | 439 | 0.057 |
 | 60_40 | 0.091 | 0.063 | 0.094 | 0.694 | 0.288 | 439 | 0.000 |
 | equal_weight | 0.074 | 0.046 | 0.078 | 0.609 | 0.251 | 439 | 0.000 |
 
@@ -67,12 +68,12 @@ Strategy minus benchmark; positive favors the strategy.
 
 | strategy / benchmark | sharpe_diff | lower | upper | p_value |
 |---|---:|---:|---:|---:|
-| regime_full / static_optimum | 0.025 | -0.042 | 0.087 | 0.512 |
-| regime_full / 60_40 | -0.053 | -0.218 | 0.108 | 0.580 |
-| regime_full / equal_weight | 0.032 | -0.198 | 0.268 | 0.805 |
-| regime_mean_only / static_optimum | 0.046 | -0.007 | 0.106 | 0.171 |
-| regime_mean_only / 60_40 | -0.032 | -0.201 | 0.136 | 0.762 |
-| regime_mean_only / equal_weight | 0.054 | -0.168 | 0.276 | 0.699 |
+| regime_full / static_optimum | 0.047 | -0.003 | 0.091 | 0.062 |
+| regime_full / 60_40 | -0.042 | -0.207 | 0.123 | 0.632 |
+| regime_full / equal_weight | 0.044 | -0.244 | 0.331 | 0.754 |
+| regime_mean_only / static_optimum | 0.052 | 0.001 | 0.113 | 0.047 |
+| regime_mean_only / 60_40 | -0.036 | -0.224 | 0.148 | 0.685 |
+| regime_mean_only / equal_weight | 0.049 | -0.220 | 0.314 | 0.735 |
 
 ### Performance by inflation environment
 
@@ -80,19 +81,19 @@ Months are labelled by realized year-over-year CPI inflation in that month (abov
 
 | period | months | regime_full | regime_mean_only | static_optimum | 60_40 | equal_weight |
 |---|---:|---:|---:|---:|---:|---:|
-| all | 439 | 0.642 | 0.663 | 0.617 | 0.694 | 0.609 |
-| yoy_above_4pct | 59 | -0.251 | -0.075 | -0.211 | -0.139 | 0.102 |
-| yoy_at_or_below_4pct | 380 | 0.813 | 0.799 | 0.771 | 0.871 | 0.700 |
-| episode_2021-01_2023-12 | 36 | -0.050 | 0.062 | -0.104 | 0.088 | 0.337 |
+| all | 439 | 0.653 | 0.658 | 0.606 | 0.694 | 0.609 |
+| yoy_above_4pct | 59 | -0.156 | -0.040 | -0.229 | -0.139 | 0.102 |
+| yoy_at_or_below_4pct | 380 | 0.805 | 0.791 | 0.763 | 0.871 | 0.700 |
+| episode_2021-01_2023-12 | 36 | -0.073 | 0.035 | -0.119 | 0.088 | 0.337 |
 
 Annualized real return by period:
 
 | period | regime_full | regime_mean_only | static_optimum | 60_40 | equal_weight |
 |---|---:|---:|---:|---:|---:|
-| all | 0.044 | 0.045 | 0.042 | 0.063 | 0.046 |
-| yoy_above_4pct | -0.043 | -0.029 | -0.040 | -0.043 | -0.015 |
-| yoy_at_or_below_4pct | 0.058 | 0.056 | 0.055 | 0.080 | 0.056 |
-| episode_2021-01_2023-12 | -0.042 | -0.032 | -0.047 | -0.030 | -0.008 |
+| all | 0.044 | 0.044 | 0.041 | 0.063 | 0.046 |
+| yoy_above_4pct | -0.036 | -0.027 | -0.041 | -0.043 | -0.015 |
+| yoy_at_or_below_4pct | 0.057 | 0.056 | 0.055 | 0.080 | 0.056 |
+| episode_2021-01_2023-12 | -0.044 | -0.034 | -0.049 | -0.030 | -0.008 |
 
 ### Decision log
 
@@ -100,62 +101,63 @@ Year-over-year CPI inflation known at each decision, the filtered probability of
 
 | decision | YoY CPI at decision | P(elevated) regime_full | source regime_full | P(elevated) regime_mean_only | source regime_mean_only | regime_full equity | regime_full 10Y Treasury | regime_full gold | regime_full commodity (spot proxy) |
 |---|---:|---:|---|---:|---|---|---|---|---|
-| 1990-01 | 5.20 | 0.70 | horizon | 0.47 | horizon | 30.7% | 6.6% | 36.6% | 26.2% |
-| 1991-01 | 5.65 | 0.00 | horizon | 0.00 | horizon | 34.3% | 51.7% | 14.0% | 0.0% |
-| 1992-01 | 2.67 | 0.00 | horizon | 0.00 | horizon | 36.8% | 51.5% | 11.8% | 0.0% |
-| 1993-01 | 3.25 | 0.01 | horizon | 0.00 | horizon | 35.1% | 55.2% | 9.7% | 0.0% |
-| 1994-01 | 2.45 | 0.00 | horizon | 0.00 | horizon | 33.7% | 56.0% | 10.4% | 0.0% |
-| 1995-01 | 2.87 | 0.00 | horizon | 0.00 | horizon | 38.2% | 50.8% | 11.0% | 0.0% |
-| 1996-01 | 2.79 | 0.03 | horizon | 0.01 | horizon | 37.4% | 52.9% | 9.7% | 0.0% |
-| 1997-01 | 3.04 | 0.01 | horizon | 0.00 | horizon | 48.0% | 47.8% | 4.2% | 0.0% |
-| 1998-01 | 1.63 | 0.01 | horizon | 0.00 | horizon | 48.2% | 50.6% | 1.2% | 0.0% |
-| 1999-01 | 1.67 | 0.01 | horizon | 0.00 | horizon | 46.6% | 53.4% | 0.0% | 0.0% |
-| 2000-01 | 2.79 | 0.01 | horizon | 0.00 | horizon | 54.7% | 45.3% | 0.0% | 0.0% |
-| 2001-01 | 3.72 | 0.05 | horizon | 0.03 | horizon | 45.7% | 54.3% | 0.0% | 0.0% |
-| 2002-01 | 1.20 | 0.00 | horizon | 0.00 | horizon | 39.2% | 60.8% | 0.0% | 0.0% |
-| 2003-01 | 2.76 | 0.01 | horizon | 0.00 | horizon | 30.5% | 68.2% | 1.3% | 0.0% |
-| 2004-01 | 2.03 | 0.01 | horizon | 0.00 | horizon | 35.2% | 62.7% | 2.1% | 0.0% |
-| 2005-01 | 2.84 | 0.00 | horizon | 0.00 | horizon | 35.3% | 62.5% | 2.2% | 0.1% |
-| 2006-01 | 4.02 | 0.14 | horizon | 0.05 | horizon | 32.9% | 50.4% | 7.8% | 8.9% |
-| 2007-01 | 2.08 | 0.00 | horizon | 0.00 | horizon | 35.6% | 53.0% | 7.1% | 4.3% |
-| 2008-01 | 4.29 | 0.03 | horizon | 0.00 | horizon | 30.0% | 51.3% | 9.0% | 9.7% |
-| 2009-01 | -0.11 | 0.79 | horizon | 0.00 | horizon | 19.9% | 55.5% | 19.8% | 4.8% |
-| 2010-01 | 2.62 | 0.03 | horizon | 0.00 | horizon | 26.6% | 53.1% | 10.2% | 10.0% |
-| 2011-01 | 1.70 | 0.02 | horizon | 0.00 | horizon | 27.0% | 51.1% | 10.5% | 11.4% |
-| 2012-01 | 3.01 | 0.01 | horizon | 0.00 | horizon | 24.5% | 53.8% | 11.0% | 10.7% |
-| 2013-01 | 1.68 | 0.03 | horizon | 0.00 | horizon | 26.1% | 52.9% | 10.4% | 10.5% |
-| 2014-01 | 1.56 | 0.01 | horizon | 0.00 | horizon | 29.4% | 51.9% | 8.1% | 10.6% |
-| 2015-01 | -0.23 | 1.00 | horizon | 0.00 | horizon | 25.5% | 49.8% | 22.0% | 2.7% |
-| 2016-01 | 1.24 | 0.04 | horizon | 0.00 | horizon | 31.6% | 56.9% | 9.3% | 2.2% |
-| 2017-01 | 2.51 | 0.02 | horizon | 0.01 | horizon | 32.5% | 53.2% | 8.5% | 5.8% |
-| 2018-01 | 2.15 | 0.02 | horizon | 0.01 | horizon | 33.8% | 50.9% | 8.6% | 6.8% |
-| 2019-01 | 1.49 | 0.02 | horizon | 0.00 | horizon | 33.4% | 52.4% | 8.7% | 5.6% |
-| 2020-01 | 2.60 | 0.01 | horizon | 0.00 | horizon | 33.0% | 52.8% | 8.8% | 5.4% |
-| 2021-01 | 1.37 | 0.02 | horizon | 0.00 | horizon | 32.4% | 52.5% | 9.7% | 5.3% |
-| 2022-01 | 7.56 | 0.98 | horizon | 0.98 | horizon | 29.7% | 45.7% | 17.5% | 7.1% |
-| 2023-01 | 6.33 | 0.25 | horizon | 0.02 | horizon | 33.4% | 46.3% | 12.4% | 7.9% |
-| 2024-01 | 3.09 | 0.01 | horizon | 0.00 | horizon | 36.9% | 45.4% | 11.2% | 6.5% |
-| 2025-01 | 2.99 | 0.03 | horizon | 0.01 | horizon | 38.8% | 41.7% | 13.5% | 6.0% |
-| 2026-01 | 2.39 | 0.01 | horizon | 0.00 | horizon | 38.6% | 40.4% | 16.8% | 4.3% |
+| 1990-01 | 4.64 | 0.04 | horizon | 0.03 | horizon | 37.2% | 45.8% | 17.0% | 0.0% |
+| 1991-01 | 6.25 | 0.03 | horizon | 0.03 | horizon | 31.2% | 49.6% | 15.1% | 4.0% |
+| 1992-01 | 2.98 | 0.03 | horizon | 0.03 | horizon | 34.4% | 53.8% | 11.8% | 0.0% |
+| 1993-01 | 2.97 | 0.04 | horizon | 0.03 | horizon | 36.1% | 53.3% | 10.6% | 0.0% |
+| 1994-01 | 2.81 | 0.04 | horizon | 0.03 | horizon | 33.3% | 55.1% | 11.6% | 0.0% |
+| 1995-01 | 2.60 | 0.04 | horizon | 0.03 | horizon | 38.5% | 49.2% | 12.2% | 0.0% |
+| 1996-01 | 2.53 | 0.06 | horizon | 0.03 | horizon | 38.4% | 54.1% | 7.5% | 0.0% |
+| 1997-01 | 3.38 | 0.05 | horizon | 0.03 | horizon | 45.7% | 48.3% | 6.0% | 0.0% |
+| 1998-01 | 1.70 | 0.05 | horizon | 0.03 | horizon | 49.4% | 49.5% | 1.1% | 0.0% |
+| 1999-01 | 1.61 | 0.04 | horizon | 0.03 | horizon | 46.1% | 53.9% | 0.0% | 0.0% |
+| 2000-01 | 2.68 | 0.03 | horizon | 0.03 | horizon | 54.7% | 45.0% | 0.3% | 0.0% |
+| 2001-01 | 3.44 | 0.02 | horizon | 0.03 | horizon | 44.4% | 55.6% | 0.0% | 0.0% |
+| 2002-01 | 1.60 | 0.02 | horizon | 0.03 | horizon | 39.8% | 60.2% | 0.0% | 0.0% |
+| 2003-01 | 2.48 | 0.02 | horizon | 0.03 | horizon | 30.8% | 68.6% | 0.5% | 0.0% |
+| 2004-01 | 2.04 | 0.02 | horizon | 0.03 | horizon | 35.1% | 62.2% | 2.8% | 0.0% |
+| 2005-01 | 3.34 | 0.02 | horizon | 0.03 | horizon | 35.8% | 61.1% | 3.1% | 0.0% |
+| 2006-01 | 3.34 | 0.04 | horizon | 0.03 | horizon | 33.4% | 54.9% | 5.3% | 6.4% |
+| 2007-01 | 2.52 | 0.05 | horizon | 0.04 | horizon | 34.5% | 51.6% | 7.2% | 6.8% |
+| 2008-01 | 4.11 | 0.11 | horizon | 0.03 | horizon | 31.2% | 48.2% | 9.4% | 11.2% |
+| 2009-01 | -0.02 | 0.94 | horizon | 0.02 | horizon | 19.6% | 56.2% | 20.4% | 3.9% |
+| 2010-01 | 2.81 | 0.07 | horizon | 0.02 | horizon | 27.4% | 52.2% | 10.9% | 9.6% |
+| 2011-01 | 1.44 | 0.05 | horizon | 0.02 | horizon | 26.7% | 51.3% | 11.4% | 10.6% |
+| 2012-01 | 3.06 | 0.05 | horizon | 0.02 | horizon | 24.3% | 54.3% | 10.6% | 10.8% |
+| 2013-01 | 1.76 | 0.09 | horizon | 0.02 | horizon | 25.1% | 53.4% | 11.0% | 10.4% |
+| 2014-01 | 1.51 | 0.03 | horizon | 0.02 | horizon | 30.1% | 50.9% | 8.1% | 10.9% |
+| 2015-01 | 0.65 | 0.33 | horizon | 0.01 | horizon | 29.5% | 51.7% | 12.0% | 6.7% |
+| 2016-01 | 0.64 | 0.07 | horizon | 0.01 | horizon | 32.2% | 55.5% | 9.0% | 3.3% |
+| 2017-01 | 2.05 | 0.04 | horizon | 0.01 | horizon | 32.4% | 53.4% | 8.3% | 5.8% |
+| 2018-01 | 2.13 | 0.03 | horizon | 0.01 | horizon | 33.2% | 52.0% | 8.5% | 6.3% |
+| 2019-01 | 2.00 | 0.04 | horizon | 0.01 | horizon | 33.0% | 52.7% | 8.7% | 5.6% |
+| 2020-01 | 2.32 | 0.03 | horizon | 0.02 | horizon | 33.3% | 52.1% | 8.9% | 5.6% |
+| 2021-01 | 1.32 | 0.07 | horizon | 0.02 | horizon | 32.3% | 52.8% | 10.3% | 4.6% |
+| 2022-01 | 7.17 | 0.93 | horizon | 0.95 | horizon | 30.6% | 46.4% | 16.8% | 6.2% |
+| 2023-01 | 6.40 | 0.17 | horizon | 0.01 | horizon | 33.6% | 46.6% | 11.5% | 8.3% |
+| 2024-01 | 3.32 | 0.04 | horizon | 0.02 | horizon | 36.6% | 45.5% | 11.4% | 6.5% |
+| 2025-01 | 2.87 | 0.04 | horizon | 0.02 | horizon | 38.9% | 42.0% | 13.3% | 5.8% |
+| 2026-01 | 2.65 | 0.04 | horizon | 0.02 | horizon | 38.8% | 40.9% | 16.4% | 3.9% |
 
 ## Findings
 
-- `regime_full` vs `static_optimum`: Sharpe difference +0.02 (90% interval -0.04 to +0.09, p = 0.512) — not significant at 5%.
-- `regime_full` vs `60_40`: Sharpe difference -0.05 (90% interval -0.22 to +0.11, p = 0.580) — not significant at 5%.
-- `regime_full` vs `equal_weight`: Sharpe difference +0.03 (90% interval -0.20 to +0.27, p = 0.805) — not significant at 5%.
-- `regime_mean_only` vs `static_optimum`: Sharpe difference +0.05 (90% interval -0.01 to +0.11, p = 0.171) — not significant at 5%.
-- `regime_mean_only` vs `60_40`: Sharpe difference -0.03 (90% interval -0.20 to +0.14, p = 0.762) — not significant at 5%.
-- `regime_mean_only` vs `equal_weight`: Sharpe difference +0.05 (90% interval -0.17 to +0.28, p = 0.699) — not significant at 5%.
-- `regime_full` placed the economy in the elevated regime (P > 0.5) at 4 of 37 decisions: 1990-01 (YoY CPI 5.2%), 2009-01 (YoY CPI -0.1%), 2015-01 (YoY CPI -0.2%), 2022-01 (YoY CPI 7.6%). Calls made while measured inflation was low reflect the model's sensitivity to inflation *volatility* (the elevated state has a much larger variance), not only its level.
-- In the 59 months with realized inflation above 4%, `regime_full` returned -4.3% a year after inflation against -4.3% for 60/40.
+- `regime_full` vs `static_optimum`: Sharpe difference +0.047 (95% interval -0.003 to +0.091, p = 0.062) — not significant at 5%.
+- `regime_full` vs `60_40`: Sharpe difference -0.042 (95% interval -0.207 to +0.123, p = 0.632) — not significant at 5%.
+- `regime_full` vs `equal_weight`: Sharpe difference +0.044 (95% interval -0.244 to +0.331, p = 0.754) — not significant at 5%.
+- `regime_mean_only` vs `static_optimum`: Sharpe difference +0.052 (95% interval +0.001 to +0.113, p = 0.047) — significant at 5%.
+- `regime_mean_only` vs `60_40`: Sharpe difference -0.036 (95% interval -0.224 to +0.148, p = 0.685) — not significant at 5%.
+- `regime_mean_only` vs `equal_weight`: Sharpe difference +0.049 (95% interval -0.220 to +0.314, p = 0.735) — not significant at 5%.
+- `regime_full` placed the economy in the elevated regime (P > 0.5) at 2 of 37 decisions: 2009-01 (YoY CPI 0.0%), 2022-01 (YoY CPI 7.2%). 1 of these came with year-over-year inflation at or below 4%: this model's elevated state also has a much larger variance, so it responds to inflation *volatility*, not only its level.
+- In the 59 months with realized inflation above 4%, `regime_full` returned -3.6% a year after inflation against -4.3% for 60/40.
 
 ## Limitations
 
-- **Low statistical power.** 439 months and 37 decisions, with 7 regime switch(es) for `regime_full`, 2 regime switch(es) for `regime_mean_only` in the decision-date regime call. Most out-of-sample years sit in the low regime, so the test has little opportunity to reward regime awareness; wide intervals are expected and a non-significant result is not evidence of no effect.
+- **Low statistical power.** 439 months and 37 decisions, with 4 regime switch(es) for `regime_full`, 2 regime switch(es) for `regime_mean_only` in the decision-date regime call; `regime_full` put P(elevated) at or below 0.5 in 35 of 37 decisions. With so few elevated calls the test has little opportunity to reward regime awareness; wide intervals are expected and a non-significant result is not evidence of no effect.
+- **Multiple comparisons.** 6 comparisons are reported without adjustment; with this many, one nominally significant result at 5% would not be surprising.
 - **Fallbacks.** Decisions that did not use horizon-optimal weights: 0 for `regime_full`, 0 for `regime_mean_only`.
 - **No transaction costs or taxes.** Turnover is reported so their likely size can be judged; monthly rebalancing to target adds further unmodelled trading.
-- **Model choice is not out of sample.** The model family (2-state Markov switching on monthly CPI) and its settings were chosen while looking at the full 1973–2026 sample; only the parameters are re-estimated in real time.
-- **Data.** The commodity series is a monthly-average spot price index, not an investable return; October 2025 CPI (not published) is interpolated; the latest CPI vintage is used rather than real-time vintages.
+- **Model choice is not out of sample.** The model family (2-state Markov switching on monthly CPI) and its settings were chosen while looking at the full 1973-01 to 2026-08 sample; only the parameters are re-estimated in real time.
+- **Data.** The commodity series is a monthly-average spot price index, not an investable return. CPI for 2025-10 was not published and is interpolated. The latest CPI vintage is used rather than real-time vintages; the 1-month release lag covers publication timing but not revisions.
 
 ## Reproduce
 
