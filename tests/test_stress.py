@@ -6,8 +6,9 @@ import pytest
 from typer.testing import CliRunner
 
 from inflation_regime.cli import app
+from inflation_regime.config import Config
 from inflation_regime.optimize.risk import RISK_METRICS
-from inflation_regime.pipeline import run_core
+from inflation_regime.pipeline import CoreResults, run_core
 from inflation_regime.stress import (
     BENCHMARKS,
     ENGINES,
@@ -157,7 +158,7 @@ def test_infeasible_point_portfolios_are_excluded_and_run_completes(
     import inflation_regime.stress as stress_module
     from inflation_regime.pipeline import INFEASIBLE_STATUS
 
-    original = stress_module._point_weights
+    original = stress_module.point_weights
 
     def without_feasible_optima(*args: object, **kwargs: object) -> dict[str, np.ndarray]:
         weights = original(*args, **kwargs)
@@ -165,7 +166,7 @@ def test_infeasible_point_portfolios_are_excluded_and_run_completes(
             weights[question] = np.full(len(weights[question]), np.nan)
         return weights
 
-    monkeypatch.setattr(stress_module, "_point_weights", without_feasible_optima)
+    monkeypatch.setattr(stress_module, "point_weights", without_feasible_optima)
     out = _analysis(tmp_path, {**SMALL, "n_paths": 100, "regime_models": ["full"]})
     status = out.point_allocations["status"]
     for question in ("elevated", "static", "horizon"):
@@ -181,3 +182,61 @@ def test_run_diagnostics_report_resample_counts(results: HorizonResults) -> None
     assert list(diag.index) == ["full", "mean_only"]
     assert list(diag.columns) == ["n_resamples", "n_used", "n_failed"]
     assert (diag["n_used"] + diag["n_failed"] == diag["n_resamples"]).all()
+
+
+TINY = {**SMALL, "n_paths": 100, "n_resamples": 10, "horizon_months": 12}
+
+
+def _sim(tmp: Path) -> tuple[Config, CoreResults]:
+    cfg = make_config(tmp / "raw", tmp / "out", simulation=TINY)
+    return cfg, run_core(make_synthetic_panel(480, seed=7), cfg)
+
+
+def test_ar1_fit_with_shorter_probability_index(tmp_path: Path) -> None:
+    from inflation_regime.regimes.markov import annualized_inflation_pct, fit_markov_switching
+    from inflation_regime.stress import analyze_regime_model
+
+    cfg, core = _sim(tmp_path)
+    fit = fit_markov_switching(
+        annualized_inflation_pct(core.panel["inflation"]), n_starts=2, seed=7, order=1
+    )
+    assert len(fit.smoothed) == len(core.panel) - 1
+    out = analyze_regime_model(core.panel, fit, "ms_full_ar1", cfg.simulation, cfg.seed, 50)
+    assert out.df > 2
+    assert ("ms_full_ar1", "horizon") in out.point_allocations.index
+
+
+def test_asset_subset_without_commodities(tmp_path: Path) -> None:
+    from inflation_regime.stress import analyze_regime_model, benchmark_portfolios
+
+    cfg, core = _sim(tmp_path)
+    assets = ("equity", "bond", "gold")
+    out = analyze_regime_model(
+        core.panel, core.variant_fits["full"], "full", cfg.simulation, cfg.seed, 0, assets
+    )
+    assert list(out.point_allocations.columns) == [*assets, "status"]
+    assert set(out.regime_difference.index.get_level_values("asset")) == set(assets)
+    assert benchmark_portfolios(assets)["equal_weight"] == {a: 1 / 3 for a in assets}
+
+
+def test_threshold_fit_runs_through_analysis(tmp_path: Path) -> None:
+    from inflation_regime.regimes.thresholds import threshold_fit
+    from inflation_regime.stress import analyze_regime_model
+
+    cfg, core = _sim(tmp_path)
+    inflation = 1200 * core.panel["inflation"]
+    labels = (inflation > 5.0).astype(int)
+    fit = threshold_fit(labels, inflation)
+    out = analyze_regime_model(core.panel, fit, "absolute_5pct", cfg.simulation, cfg.seed, 60)
+    assert out.diagnostics["n_used"] > 0
+    assert ("absolute_5pct", "bootstrap", "replay_1970s", "60_40") in out.stress_metrics.index
+
+
+def test_run_horizon_analysis_unchanged_by_refactor(results: HorizonResults) -> None:
+    # Structure check on the module fixture; values are pinned by test_reproducible.
+    assert list(results.point_allocations.loc["full"].index) == [
+        "low",
+        "elevated",
+        "static",
+        "horizon",
+    ]
