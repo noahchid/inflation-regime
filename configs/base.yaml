@@ -35,3 +35,29 @@ simulation:
   switch_month: 12
   replay_start: "1973-01"
   replay_end: "1982-12"
+forecast:
+  first_origin: "1990-01"
+  horizons: [1, 12, 60]
+  refit_every_months: 12
+  max_arma_order: 3
+  n_starts: 5
+  pit_bins: 10
+backtest:
+  first_decision: "1990-01"
+  hold_months: 12
+  n_starts: 5
+  regime_models: [full, mean_only]
+  horizon_months: 60
+  n_bootstrap: 2000
+  block_length: 6.0
+  attribution_threshold: 4.0
+  episodes: [["2021-01", "2023-12"]]
+robustness:
+  n_paths: 2000
+  n_resamples: 200
+  absolute_thresholds: [3.0, 3.5, 4.0, 4.5, 5.0]
+  relative_windows_years: [5, 10, 20]
+  relative_margins: [0.0, 0.5, 1.0]
+  block_lengths: [3.0, 12.0]
+  transition_prior: 1.0
+  episodes: [["1973-01", "1982-12"], ["2021-01", "2023-12"]]

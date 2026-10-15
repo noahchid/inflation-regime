@@ -59,12 +59,53 @@ class SimulationConfig(_Strict):
         return self
 
 
+class ForecastConfig(_Strict):
+    first_origin: Month = "1990-01"
+    horizons: tuple[int, ...] = (1, 12, 60)
+    refit_every_months: int = Field(default=12, ge=1)
+    max_arma_order: int = Field(default=3, ge=0)
+    n_starts: int = Field(default=5, ge=1)
+    pit_bins: int = Field(default=10, ge=2)
+
+    @model_validator(mode="after")
+    def _positive_horizons(self) -> "ForecastConfig":
+        if not self.horizons or min(self.horizons) < 1:
+            raise ValueError("horizons must be positive month counts")
+        return self
+
+
+class BacktestConfig(_Strict):
+    first_decision: Month = "1990-01"
+    hold_months: int = Field(default=12, ge=1)
+    n_starts: int = Field(default=5, ge=1)
+    regime_models: tuple[RegimeModelName, ...] = ("full", "mean_only")
+    horizon_months: int = Field(default=60, ge=1)
+    n_bootstrap: int = Field(default=2000, ge=100)
+    block_length: float = Field(default=6.0, ge=1.0)
+    attribution_threshold: float = 4.0
+    episodes: tuple[tuple[Month, Month], ...] = (("2021-01", "2023-12"),)
+
+
+class RobustnessConfig(_Strict):
+    n_paths: int = Field(default=2000, ge=100)
+    n_resamples: int = Field(default=200, ge=10)
+    absolute_thresholds: tuple[float, ...] = (3.0, 3.5, 4.0, 4.5, 5.0)
+    relative_windows_years: tuple[int, ...] = (5, 10, 20)
+    relative_margins: tuple[float, ...] = (0.0, 0.5, 1.0)
+    block_lengths: tuple[float, ...] = (3.0, 12.0)
+    transition_prior: float = Field(default=1.0, gt=0.0)
+    episodes: tuple[tuple[Month, Month], ...] = (("1973-01", "1982-12"), ("2021-01", "2023-12"))
+
+
 class Config(_Strict):
     seed: int = 20260930
     output_dir: Path = Path("outputs")
     data: DataConfig
     regimes: RegimeConfig = RegimeConfig()
     simulation: SimulationConfig = SimulationConfig()
+    forecast: ForecastConfig = ForecastConfig()
+    backtest: BacktestConfig = BacktestConfig()
+    robustness: RobustnessConfig = RobustnessConfig()
 
 
 def load_config(path: Path) -> Config:

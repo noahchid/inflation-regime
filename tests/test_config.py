@@ -72,3 +72,21 @@ def test_unknown_regime_model_rejected() -> None:
     raw["simulation"] = {"regime_models": ["full", "threshold"]}
     with pytest.raises(ValidationError):
         Config.model_validate(raw)
+
+
+def test_analysis_defaults() -> None:
+    cfg = load_config(BASE)
+    assert cfg.forecast.horizons == (1, 12, 60)
+    assert cfg.forecast.first_origin == "1990-01"
+    assert cfg.backtest.hold_months == 12
+    assert cfg.backtest.regime_models == ("full", "mean_only")
+    assert cfg.backtest.episodes == (("2021-01", "2023-12"),)
+    assert cfg.robustness.relative_windows_years == (5, 10, 20)
+    assert cfg.robustness.episodes[0] == ("1973-01", "1982-12")
+
+
+def test_forecast_horizons_must_be_positive() -> None:
+    raw = _base_dict()
+    raw["forecast"] = {"horizons": [0, 12]}
+    with pytest.raises(ValidationError, match="horizons"):
+        Config.model_validate(raw)
