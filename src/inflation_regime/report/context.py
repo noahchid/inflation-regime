@@ -1,0 +1,319 @@
+"""Load pipeline outputs and compute every number, table, and sentence the report shows."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+import numpy as np
+import pandas as pd
+
+from inflation_regime.backtest_report import markdown_table, one_decimal
+from inflation_regime.config import Config
+from inflation_regime.regimes.moments import effective_sample_size
+from inflation_regime.report.style import ASSET_LABELS, ASSET_ORDER, STRATEGY_LABELS
+
+PROXY = "commodity_spot_proxy"
+OUTPUT_PRODUCERS: dict[str, str] = {
+    "panel.csv": "inflation-regime simulate",
+    "regime_summary.csv": "inflation-regime simulate",
+    "regime_probabilities_variants.csv": "inflation-regime simulate",
+    "regime_variants.csv": "inflation-regime simulate",
+    "vol_driven_months.csv": "inflation-regime simulate",
+    "horizon_allocations.csv": "inflation-regime simulate",
+    "resampled_allocations.csv": "inflation-regime simulate",
+    "regime_difference.csv": "inflation-regime simulate",
+    "stress_metrics.csv": "inflation-regime simulate",
+    "fan_charts.csv": "inflation-regime simulate",
+    "uncertainty_decomposition.csv": "inflation-regime simulate",
+    "student_t_df.csv": "inflation-regime simulate",
+    "run_diagnostics.csv": "inflation-regime simulate",
+    "forecast_accuracy.csv": "inflation-regime forecast",
+    "forecast_dm.csv": "inflation-regime forecast",
+    "forecast_pit.csv": "inflation-regime forecast",
+    "backtest_returns.csv": "inflation-regime backtest",
+    "backtest_summary.csv": "inflation-regime backtest",
+    "backtest_sharpe_tests.csv": "inflation-regime backtest",
+    "backtest_period_performance.csv": "inflation-regime backtest",
+    "backtest_weights.csv": "inflation-regime backtest",
+    "robustness_regimes.csv": "inflation-regime robustness",
+    "robustness_sensitivity.csv": "inflation-regime robustness",
+}
+_INDEX: dict[str, list[int] | int] = {
+    "regime_summary.csv": 0,
+    "regime_probabilities_variants.csv": 0,
+    "regime_variants.csv": 0,
+    "vol_driven_months.csv": 0,
+    "panel.csv": 0,
+    "horizon_allocations.csv": [0, 1],
+    "resampled_allocations.csv": [0, 1, 2],
+    "regime_difference.csv": [0, 1],
+    "stress_metrics.csv": [0, 1, 2, 3],
+    "fan_charts.csv": [0, 1, 2, 3],
+    "uncertainty_decomposition.csv": [0, 1],
+    "student_t_df.csv": 0,
+    "run_diagnostics.csv": 0,
+    "forecast_accuracy.csv": [0, 1],
+    "forecast_dm.csv": 0,
+    "forecast_pit.csv": [0, 1, 2],
+    "backtest_returns.csv": 0,
+    "backtest_summary.csv": 0,
+    "backtest_sharpe_tests.csv": [0, 1],
+    "backtest_period_performance.csv": [0, 1],
+    "backtest_weights.csv": [0, 1],
+    "robustness_regimes.csv": 0,
+    "robustness_sensitivity.csv": [0, 1],
+}
+_DATED = {
+    "panel.csv",
+    "regime_probabilities_variants.csv",
+    "vol_driven_months.csv",
+    "backtest_returns.csv",
+}
+
+
+class ReportInputError(FileNotFoundError):
+    """A pipeline output the report needs is missing."""
+
+
+@dataclass(frozen=True)
+class Outputs:
+    panel: pd.DataFrame
+    regime_summary: pd.DataFrame
+    regime_probabilities_variants: pd.DataFrame
+    regime_variants: pd.DataFrame
+    vol_driven_months: pd.DataFrame
+    horizon_allocations: pd.DataFrame
+    resampled_allocations: pd.DataFrame
+    regime_difference: pd.DataFrame
+    stress_metrics: pd.DataFrame
+    fan_charts: pd.DataFrame
+    uncertainty_decomposition: pd.DataFrame
+    student_t_df: pd.DataFrame
+    run_diagnostics: pd.DataFrame
+    forecast_accuracy: pd.DataFrame
+    forecast_dm: pd.DataFrame
+    forecast_pit: pd.DataFrame
+    backtest_returns: pd.DataFrame
+    backtest_summary: pd.DataFrame
+    backtest_sharpe_tests: pd.DataFrame
+    backtest_period_performance: pd.DataFrame
+    backtest_weights: pd.DataFrame
+    robustness_regimes: pd.DataFrame
+    robustness_sensitivity: pd.DataFrame
+
+
+def _normalize(frame: pd.DataFrame) -> pd.DataFrame:
+    out = frame.rename(columns=lambda c: str(c).replace(PROXY, "commodity"))
+    return out.rename(index={PROXY: "commodity"})
+
+
+def load_outputs(out_dir: Path) -> Outputs:
+    missing = [name for name in OUTPUT_PRODUCERS if not (out_dir / name).exists()]
+    if missing:
+        commands = sorted({OUTPUT_PRODUCERS[name] for name in missing})
+        raise ReportInputError(
+            f"missing in {out_dir}: {', '.join(missing)}; run "
+            + ", ".join(f"`{c}`" for c in commands)
+            + " first (or `inflation-regime all`)"
+        )
+    frames: dict[str, pd.DataFrame] = {}
+    for name in OUTPUT_PRODUCERS:
+        frame = pd.read_csv(out_dir / name, index_col=_INDEX[name], parse_dates=name in _DATED)
+        frames[name.removesuffix(".csv")] = _normalize(frame)
+    return Outputs(**frames)
+
+
+def regime_return_stats(panel: pd.DataFrame, probs: pd.DataFrame) -> pd.DataFrame:
+    common = panel.index.intersection(probs.index)
+    rows: dict[str, dict[str, float]] = {}
+    for asset in ASSET_ORDER:
+        real = (panel.loc[common, asset] - panel.loc[common, "inflation"]).to_numpy(dtype=float)
+        row: dict[str, float] = {}
+        for regime in ("low", "elevated"):
+            w = probs.loc[common, regime].to_numpy(dtype=float)
+            mean = float(np.average(real, weights=w))
+            sd = float(np.sqrt(np.average((real - mean) ** 2, weights=w)))
+            row[f"{regime}_mean"] = 100 * 12 * mean
+            row[f"{regime}_se"] = 100 * 12 * sd / np.sqrt(effective_sample_size(w))
+        rows[asset] = row
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def _pct(x: float) -> str:
+    return f"{one_decimal(100 * x)}%"
+
+
+def _rows(frame: pd.DataFrame) -> dict[Any, dict[str, Any]]:
+    """Rows as plain dicts keyed by index (typed access for mypy)."""
+    return cast(dict[Any, dict[str, Any]], frame.to_dict(orient="index"))
+
+
+def _weights_text(row: Mapping[str, Any]) -> str:
+    return ", ".join(
+        f"{ASSET_LABELS[a].lower()} {_pct(float(row[a]))}" for a in ASSET_ORDER if a in row
+    )
+
+
+def summary_sentences(outputs: Outputs) -> list[str]:
+    panel = outputs.panel
+    regimes = _rows(outputs.regime_summary)
+    variants = _rows(outputs.regime_variants)
+    elevated_months = int((outputs.regime_probabilities_variants["full"] > 0.5).sum())
+    vol_driven = len(outputs.vol_driven_months)
+    low_mean = one_decimal(regimes["low"]["mean_inflation_pct"])
+    high_mean = one_decimal(regimes["elevated"]["mean_inflation_pct"])
+    s1 = (
+        f"Over {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m}, a 2-state Markov-switching "
+        f"model splits US inflation into a low regime (mean {low_mean}%) and an elevated regime "
+        f"(mean {high_mean}%), and the elevated state is partly a volatility regime: "
+        f"{vol_driven} of its {elevated_months} months are elevated only because of volatility "
+        f"(BIC {variants['full']['bic']:.0f} for mean + variance switching vs "
+        f"{variants['mean_only']['bic']:.0f} for mean-only)."
+    )
+    ok = outputs.robustness_regimes[outputs.robustness_regimes["status"] == "ok"]
+    real_tilt = int(((ok["top_equity"] + ok["top_bond"]) < 0.5).sum())
+    allocations = _rows(outputs.horizon_allocations)
+    s2 = (
+        "In the elevated regime the optimizer moves into real assets "
+        f"({_weights_text(allocations[('full', 'elevated')])}); real assets take most of the "
+        f"elevated-regime portfolio under {real_tilt} of {len(ok)} regime definitions tested, "
+        "while the realistic 5-year mix stays close to regime-blind "
+        f"({_weights_text(allocations[('full', 'horizon')])})."
+    )
+    bt = _rows(outputs.backtest_summary)
+    test = _rows(outputs.backtest_sharpe_tests)[("regime_full", "60_40")]
+    returns = outputs.backtest_returns
+    s3 = (
+        f"Out of sample ({returns.index[0]:%Y} to {returns.index[-1]:%Y}), the regime-aware "
+        f"strategy's Sharpe ratio was {bt['regime_full']['sharpe']:.2f} against "
+        f"{bt['60_40']['sharpe']:.2f} for 60/40 (p = {test['p_value']:.2f}), with a maximum "
+        f"drawdown of {_pct(bt['regime_full']['max_drawdown'])} against "
+        f"{_pct(bt['60_40']['max_drawdown'])} and a real return of "
+        f"{_pct(bt['regime_full']['ann_real_return'])} against "
+        f"{_pct(bt['60_40']['ann_real_return'])}."
+    )
+    dm = _rows(outputs.forecast_dm)
+    arima_wins = [int(h) for h, row in dm.items() if row["more_accurate"] == "arima"]
+    ms_wins = [int(h) for h, row in dm.items() if row["more_accurate"] == "ms"]
+    s4 = (
+        "As a forecaster the Markov-switching model does not beat ARIMA: ARIMA is significantly "
+        f"more accurate at {len(arima_wins)} of {len(dm)} horizons "
+        f"({', '.join(f'{h}m' for h in arima_wins) or 'none'}), the Markov-switching model at "
+        f"{len(ms_wins)}."
+    )
+    return [s1, s2, s3, s4]
+
+
+def _figure(name: str, alt: str) -> str:
+    return (
+        "<picture>\n"
+        f'  <source media="(prefers-color-scheme: dark)" srcset="figures/{name}-dark.png">\n'
+        f'  <img alt="{alt}" src="figures/{name}.png">\n'
+        "</picture>"
+    )
+
+
+def _asset_frame(frame: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    return frame[columns].rename(columns=lambda c: ASSET_LABELS.get(c, c))
+
+
+def build_context(outputs: Outputs, cfg: Config) -> dict[str, Any]:
+    o = outputs
+    ok = o.robustness_regimes[o.robustness_regimes["status"] == "ok"]
+    failed = o.robustness_regimes[o.robustness_regimes["status"] != "ok"]
+    assets = [a for a in ASSET_ORDER if a in o.horizon_allocations.columns]
+    stress_rows = o.stress_metrics.loc[
+        [
+            i
+            for i in o.stress_metrics.index
+            if i[0] == "full" and i[1] == "parametric" and i[2] in ("model", "all_elevated")
+        ]
+    ][["ann_real_return_median", "sharpe", "cvar95_real_horizon_return", "prob_real_loss"]]
+    replay = o.stress_metrics.loc[
+        [i for i in o.stress_metrics.index if i[0] == "full" and i[2] == "replay_1970s"]
+    ][["ann_real_return_median", "sharpe", "cvar95_real_horizon_return", "prob_real_loss"]]
+    episode_cols = [c for c in o.robustness_regimes.columns if c.startswith("share_top_")]
+    return {
+        "summary": summary_sentences(o),
+        "sample_start": f"{o.panel.index[0]:%Y-%m}",
+        "sample_end": f"{o.panel.index[-1]:%Y-%m}",
+        "n_months": len(o.panel),
+        "imputed_months": ", ".join(cfg.data.cpi_impute_months) or "none",
+        "seed": cfg.seed,
+        "sim": cfg.simulation,
+        "bt": cfg.backtest,
+        "forecast": cfg.forecast,
+        "fig": {
+            name: _figure(name, alt)
+            for name, alt in (
+                ("regime_timeline", "Inflation and the probability of the elevated regime"),
+                ("regime_returns", "Asset real returns by regime"),
+                ("allocations_by_regime", "Portfolio weights by regime with resampled intervals"),
+                ("fan_chart", "Five-year real wealth fan charts"),
+                ("forecast_accuracy", "Forecast RMSE by horizon"),
+                ("pit_histograms", "PIT histograms"),
+                ("backtest", "Backtest growth and drawdowns"),
+                ("robustness_allocations", "Horizon portfolio under each regime definition"),
+                ("uncertainty", "Five-year outcome spread with and without parameter uncertainty"),
+            )
+        },
+        "regime_summary_table": markdown_table(o.regime_summary),
+        "regime_variants_table": markdown_table(
+            o.regime_variants[
+                [
+                    "llf",
+                    "bic",
+                    "mean_low_pct",
+                    "mean_elevated_pct",
+                    "sd_low_pct",
+                    "sd_elevated_pct",
+                    "elevated_share",
+                ]
+            ]
+        ),
+        "regime_returns_table": markdown_table(
+            regime_return_stats(
+                o.panel,
+                pd.DataFrame(
+                    {
+                        "low": 1 - o.regime_probabilities_variants["full"],
+                        "elevated": o.regime_probabilities_variants["full"],
+                    }
+                ),
+            )
+        ),
+        "vol_driven": len(o.vol_driven_months),
+        "episode_table": markdown_table(o.robustness_regimes.loc[ok.index, episode_cols]),
+        "forecast_accuracy_table": markdown_table(o.forecast_accuracy),
+        "forecast_dm_table": markdown_table(o.forecast_dm),
+        "df_table": markdown_table(o.student_t_df),
+        "uncertainty_table": markdown_table(o.uncertainty_decomposition),
+        "diagnostics_table": markdown_table(o.run_diagnostics),
+        "horizon_table": markdown_table(_asset_frame(o.horizon_allocations, [*assets, "status"])),
+        "difference_table": markdown_table(o.regime_difference),
+        "stress_table": markdown_table(stress_rows),
+        "replay_table": markdown_table(replay),
+        "backtest_table": markdown_table(o.backtest_summary.rename(index=STRATEGY_LABELS)),
+        "backtest_tests_table": markdown_table(o.backtest_sharpe_tests),
+        "robustness_table": markdown_table(
+            o.robustness_regimes.loc[
+                ok.index,
+                [
+                    "elevated_share",
+                    "current_top_prob",
+                    *[f"horizon_{a}" for a in assets],
+                    "regime_dependent_assets",
+                ],
+            ]
+        ),
+        "sensitivity_table": markdown_table(
+            o.robustness_sensitivity[
+                [f"horizon_{a}" for a in assets]
+                + ["real_return_median", "sharpe", "prob_real_loss"]
+            ]
+        ),
+        "failed_definitions": ", ".join(f"`{d}`" for d in failed.index) or "none",
+        "n_definitions": len(o.robustness_regimes),
+        "n_ok": len(ok),
+    }
