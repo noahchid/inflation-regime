@@ -149,10 +149,16 @@ def _rows(frame: pd.DataFrame) -> dict[Any, dict[str, Any]]:
     return cast(dict[Any, dict[str, Any]], frame.to_dict(orient="index"))
 
 
+SENTENCE_NAMES = {
+    "equity": "equities",
+    "bond": "Treasuries",
+    "gold": "gold",
+    "commodity": "commodities (spot proxy)",
+}
+
+
 def _weights_text(row: Mapping[str, Any]) -> str:
-    return ", ".join(
-        f"{ASSET_LABELS[a].lower()} {_pct(float(row[a]))}" for a in ASSET_ORDER if a in row
-    )
+    return ", ".join(f"{SENTENCE_NAMES[a]} {_pct(float(row[a]))}" for a in ASSET_ORDER if a in row)
 
 
 def summary_sentences(outputs: Outputs) -> list[str]:
@@ -174,12 +180,15 @@ def summary_sentences(outputs: Outputs) -> list[str]:
     ok = outputs.robustness_regimes[outputs.robustness_regimes["status"] == "ok"]
     real_tilt = int(((ok["top_equity"] + ok["top_bond"]) < 0.5).sum())
     allocations = _rows(outputs.horizon_allocations)
+    horizon, static = allocations[("full", "horizon")], allocations[("full", "static")]
+    gap = max(abs(float(horizon[a]) - float(static[a])) for a in ASSET_ORDER if a in horizon)
+    closeness = "stays close to" if gap < 0.10 else "differs from"
     s2 = (
         "In the elevated regime the optimizer moves into real assets "
         f"({_weights_text(allocations[('full', 'elevated')])}); real assets take most of the "
-        f"elevated-regime portfolio under {real_tilt} of {len(ok)} regime definitions tested, "
-        "while the realistic 5-year mix stays close to regime-blind "
-        f"({_weights_text(allocations[('full', 'horizon')])})."
+        f"elevated-regime portfolio under {real_tilt} of {len(ok)} regime definitions tested. "
+        f"The realistic 5-year mix ({_weights_text(horizon)}) {closeness} the regime-blind "
+        f"static optimum (largest weight difference {100 * gap:.1f} pp)."
     )
     bt = _rows(outputs.backtest_summary)
     test = _rows(outputs.backtest_sharpe_tests)[("regime_full", "60_40")]
@@ -196,12 +205,31 @@ def summary_sentences(outputs: Outputs) -> list[str]:
     dm = _rows(outputs.forecast_dm)
     arima_wins = [int(h) for h, row in dm.items() if row["more_accurate"] == "arima"]
     ms_wins = [int(h) for h, row in dm.items() if row["more_accurate"] == "ms"]
-    s4 = (
-        "As a forecaster the Markov-switching model does not beat ARIMA: ARIMA is significantly "
-        f"more accurate at {len(arima_wins)} of {len(dm)} horizons "
-        f"({', '.join(f'{h}m' for h in arima_wins) or 'none'}), the Markov-switching model at "
-        f"{len(ms_wins)}."
-    )
+
+    def horizons(wins: list[int]) -> str:
+        return ", ".join(f"{h}m" for h in wins)
+
+    if arima_wins and not ms_wins:
+        s4 = (
+            "As a forecaster the Markov-switching model does not beat ARIMA: ARIMA is "
+            f"significantly more accurate at {len(arima_wins)} of {len(dm)} horizons "
+            f"({horizons(arima_wins)}) and the Markov-switching model at none."
+        )
+    elif ms_wins and not arima_wins:
+        s4 = (
+            "As a forecaster the Markov-switching model beats ARIMA at "
+            f"{len(ms_wins)} of {len(dm)} horizons ({horizons(ms_wins)}); ARIMA wins at none."
+        )
+    elif arima_wins and ms_wins:
+        s4 = (
+            f"Forecast accuracy is mixed: ARIMA is significantly better at {horizons(arima_wins)} "
+            f"and the Markov-switching model at {horizons(ms_wins)}."
+        )
+    else:
+        s4 = (
+            "Neither forecaster is significantly more accurate than the other at any of the "
+            f"{len(dm)} horizons tested."
+        )
     return [s1, s2, s3, s4]
 
 
@@ -242,6 +270,7 @@ def build_context(outputs: Outputs, cfg: Config) -> dict[str, Any]:
         "imputed_months": ", ".join(cfg.data.cpi_impute_months) or "none",
         "seed": cfg.seed,
         "sim": cfg.simulation,
+        "n_paths_text": f"{cfg.simulation.n_paths:,}",
         "bt": cfg.backtest,
         "forecast": cfg.forecast,
         "fig": {

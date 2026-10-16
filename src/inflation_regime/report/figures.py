@@ -26,10 +26,10 @@ MODEL_LABELS = {
     "variance_only": "Variance-only MS",
 }
 QUESTION_LABELS = {
-    "low": "Low regime",
-    "elevated": "Elevated regime",
-    "static": "Static (no regimes)",
-    "horizon": "5-year horizon",
+    "low": "Low\nregime",
+    "elevated": "Elevated\nregime",
+    "static": "Static\n(no regimes)",
+    "horizon": "5-year\nhorizon",
 }
 PERCENT = mticker.PercentFormatter(xmax=1.0, decimals=0)
 PORTFOLIO_LABELS = {
@@ -73,7 +73,7 @@ def regime_timeline(yoy: pd.Series, probs: pd.DataFrame, theme: Theme) -> Figure
     bottom.set_ylim(0.0, 1.0)
     bottom.yaxis.set_major_formatter(PERCENT)
     bottom.set_ylabel("P(elevated regime)")
-    bottom.legend(loc="upper left", ncols=len(probs.columns))
+    bottom.legend(loc="upper left", bbox_to_anchor=(0.0, -0.16), ncols=len(probs.columns))
     return fig
 
 
@@ -144,7 +144,15 @@ def allocations_by_regime(point: pd.DataFrame, intervals: pd.DataFrame, theme: T
         ax.set_ylim(0.0, 1.0)
         ax.yaxis.set_major_formatter(PERCENT)
         ax.set_title(MODEL_LABELS.get(model, model))
-    axes[0][0].set_ylabel("Portfolio weight (bars: point estimate; lines: 90% resampled interval)")
+    axes[0][0].set_ylabel("Portfolio weight")
+    fig.text(
+        0.01,
+        -0.06,
+        "Bars: point estimates. Lines: 90% resampled intervals.",
+        color=theme.muted,
+        fontsize=8,
+        ha="left",
+    )
     handles, labels = axes[0][0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", ncols=len(assets), bbox_to_anchor=(0.5, 1.06))
     return fig
@@ -168,7 +176,15 @@ def fan_chart(fans: pd.DataFrame, portfolios: Sequence[str], theme: Theme) -> Fi
         ax.axhline(1.0, color=theme.axis, linewidth=0.8)
         ax.set_title(PORTFOLIO_LABELS.get(portfolio, portfolio))
         ax.set_xlabel("Years ahead")
-    axes[0][0].set_ylabel("Real wealth (start = 1): median, 25–75% and 5–95% bands")
+    axes[0][0].set_ylabel("Real wealth (start = 1)")
+    fig.text(
+        0.01,
+        -0.06,
+        "Line: median path. Bands: 25–75% and 5–95% of simulated paths.",
+        color=theme.muted,
+        fontsize=8,
+        ha="left",
+    )
     return fig
 
 
@@ -180,11 +196,12 @@ def forecast_accuracy(accuracy: pd.DataFrame, theme: Theme) -> Figure:
     models = [m for m in ("arima", "ms") if m in accuracy.index.get_level_values("model")]
     fig, ax = plt.subplots(figsize=(7, 3.4))
     x = np.arange(len(horizons))
-    width = 0.8 / len(models)
+    group = 0.45  # keep bars thin; the band's leftover is air
+    width = group / len(models)
     for j, model in enumerate(models):
         values = [float(accuracy.loc[(h, model), "rmse"]) for h in horizons]
         ax.bar(
-            x - 0.4 + width * (j + 0.5),
+            x - group / 2 + width * (j + 0.5),
             values,
             width=width * 0.88,
             color=theme.series[j],
@@ -247,7 +264,10 @@ def backtest_chart(returns: pd.DataFrame, theme: Theme) -> Figure:
             label=STRATEGY_LABELS[strategy],
         )
     top.set_yscale("log")
-    top.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.0f"))
+    top.yaxis.set_major_locator(mticker.LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+    top.yaxis.set_minor_locator(mticker.NullLocator())
+    top.yaxis.set_major_formatter(mticker.FormatStrFormatter("%g"))
+    top.set_xlim(returns.index[0], returns.index[-1])
     top.set_ylabel("Growth of 1 (log scale)")
     top.set_title("Walk-forward backtest: growth of 1 and drawdowns")
     top.legend(loc="upper left", ncols=2)
@@ -296,8 +316,6 @@ def robustness_allocations(weights: pd.DataFrame, theme: Theme) -> Figure:
     ax.xaxis.set_major_formatter(PERCENT)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("5-year horizon-optimal weight")
-    ax.set_title("Horizon-optimal portfolio under each regime definition")
-    ax.legend(
-        loc="upper center", ncols=len(assets), bbox_to_anchor=(0.5, -0.12 - 0.6 / len(definitions))
-    )
+    ax.set_title("Horizon-optimal portfolio under each regime definition", pad=28)
+    ax.legend(loc="lower left", ncols=len(assets), bbox_to_anchor=(0.0, 1.0))
     return fig

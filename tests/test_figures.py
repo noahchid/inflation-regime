@@ -176,3 +176,37 @@ def test_robustness_allocations() -> None:
     ax = fig.axes[0]
     assert len(ax.patches) == 8
     assert [t.get_text() for t in ax.get_yticklabels()] == ["absolute_4pct", "ms_full"]
+
+
+def test_layout_rules_from_visual_review() -> None:
+    idx = pd.date_range("1990-01-31", periods=60, freq="ME")
+    probs = pd.DataFrame({"full": np.linspace(0, 1, 60), "mean_only": np.linspace(1, 0, 60)}, idx)
+    with plt.rc_context(rc_params(LIGHT)):
+        timeline = regime_timeline(pd.Series(np.ones(60), index=idx), probs, LIGHT)
+        legend = timeline.axes[1].get_legend()
+        timeline.canvas.draw()
+        box = legend.get_window_extent().transformed(timeline.axes[1].transAxes.inverted())
+        assert box.y1 <= 0.0, "legend must sit outside the probability panel"
+
+        point, intervals = _alloc_frames(["full"], ASSETS)
+        alloc = allocations_by_regime(point, intervals, LIGHT)
+        labels = [t.get_text() for t in alloc.axes[0].get_xticklabels()]
+        assert all("\n" in label for label in labels)
+        assert len(alloc.axes[0].get_ylabel()) <= 30
+
+        acc = pd.DataFrame(
+            {"rmse": [3.0, 3.5, 3.6, 3.8]},
+            index=pd.MultiIndex.from_product(
+                [[1, 12], ["arima", "ms"]], names=["horizon", "model"]
+            ),
+        )
+        bars = forecast_accuracy(acc, LIGHT).axes[0].patches
+        assert max(p.get_width() for p in bars) <= 0.25
+
+        returns = pd.DataFrame(
+            {s: np.full(240, 0.01) for s in ("regime_full", "60_40")},
+            index=pd.date_range("1990-02-28", periods=240, freq="ME"),
+        )
+        top = backtest_chart(returns, LIGHT).axes[0]
+        assert {2.0, 5.0} <= set(np.round(top.get_yticks(), 6))
+        assert top.get_xlim()[1] <= top.xaxis.convert_units(returns.index[-1]) + 1e-6

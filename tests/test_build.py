@@ -69,3 +69,33 @@ def test_update_readme_block_rejects_duplicated_markers() -> None:
     text = f"# T\n\n{README_START}\na\n{README_END}\n{README_START}\nb\n{README_END}\n"
     with pytest.raises(ValueError, match="markers"):
         update_readme_block(text, "x")
+
+
+def test_cli_report_and_missing_outputs(tmp_path: Path) -> None:
+    import yaml
+    from typer.testing import CliRunner
+
+    from inflation_regime.cli import app
+
+    out_dir = build_outputs(tmp_path / "outputs")
+    cfg = tiny_config(out_dir)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg.model_dump(mode="json")))
+    readme = tmp_path / "README.md"
+    readme.write_text("# P\n\nIntro.\n")
+    args = [
+        "report",
+        "--config",
+        str(path),
+        "--docs",
+        str(tmp_path / "docs"),
+        "--readme",
+        str(readme),
+    ]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "docs" / "REPORT.md").exists()
+    (out_dir / "forecast_dm.csv").unlink()
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code != 0
+    assert "inflation-regime forecast" in str(result.exception)

@@ -73,3 +73,24 @@ def test_robustness_claim_changes_with_data(outputs_dir: Path) -> None:
     regimes.loc[ok, ["top_equity", "top_bond"]] = 0.5  # no definition tilts to real assets
     altered = out.__class__(**{**out.__dict__, "robustness_regimes": regimes})
     assert f"0 of {int(ok.sum())} regime definitions" in summary_sentences(altered)[1]
+
+
+def test_summary_wording_and_computed_horizon_claim(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    s2 = summary_sentences(out)[1]
+    assert "us equities" not in s2 and "10y treasuries" not in s2
+    horizon = out.horizon_allocations.loc[("full", "horizon")]
+    static = out.horizon_allocations.loc[("full", "static")]
+    assets = ["equity", "bond", "gold", "commodity"]
+    gap = max(abs(float(horizon[a]) - float(static[a])) for a in assets)
+    assert f"largest weight difference {100 * gap:.1f} pp" in s2
+
+
+def test_forecast_sentence_says_none_rather_than_zero(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    dm = out.forecast_dm.copy()
+    dm["more_accurate"] = "neither"
+    altered = out.__class__(**{**out.__dict__, "forecast_dm": dm})
+    s4 = summary_sentences(altered)[3]
+    assert " at 0" not in s4
+    assert s4.startswith("Neither forecaster is significantly more accurate")

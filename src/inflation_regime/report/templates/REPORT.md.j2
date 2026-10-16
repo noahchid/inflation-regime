@@ -67,7 +67,7 @@ Harvey-Leybourne-Newbold correction (positive = Markov-switching more accurate).
 
 ## Simulation design
 
-{{ sim.n_paths }} paths × {{ sim.horizon_months }} months per regime model. Paths start from
+{{ n_paths_text }} paths × {{ sim.horizon_months }} months per regime model. Paths start from
 today's filtered regime probabilities; each path draws its own transition matrix and regime
 moments ({{ sim.n_resamples }} block-bootstrap re-estimates, mean block {{ sim.block_length }}
 months). Returns come from a regime-conditional multivariate Student-t (one pooled degrees of
