@@ -14,8 +14,10 @@ from inflation_regime.report.style import (
     ASSET_ORDER,
     LINE_WIDTH,
     STRATEGY_LABELS,
+    STRATEGY_ORDER,
     Theme,
     asset_color,
+    strategy_color,
 )
 
 MODEL_LABELS = {
@@ -167,4 +169,135 @@ def fan_chart(fans: pd.DataFrame, portfolios: Sequence[str], theme: Theme) -> Fi
         ax.set_title(PORTFOLIO_LABELS.get(portfolio, portfolio))
         ax.set_xlabel("Years ahead")
     axes[0][0].set_ylabel("Real wealth (start = 1): median, 25–75% and 5–95% bands")
+    return fig
+
+
+FORECAST_LABELS = {"arima": "ARIMA (baseline)", "ms": "Markov-switching mixture"}
+
+
+def forecast_accuracy(accuracy: pd.DataFrame, theme: Theme) -> Figure:
+    horizons = list(dict.fromkeys(accuracy.index.get_level_values("horizon")))
+    models = [m for m in ("arima", "ms") if m in accuracy.index.get_level_values("model")]
+    fig, ax = plt.subplots(figsize=(7, 3.4))
+    x = np.arange(len(horizons))
+    width = 0.8 / len(models)
+    for j, model in enumerate(models):
+        values = [float(accuracy.loc[(h, model), "rmse"]) for h in horizons]
+        ax.bar(
+            x - 0.4 + width * (j + 0.5),
+            values,
+            width=width * 0.88,
+            color=theme.series[j],
+            label=FORECAST_LABELS[model],
+            linewidth=0,
+        )
+    ax.set_xticks(x, [f"{h} month{'s' if h > 1 else ''} ahead" for h in horizons])
+    ax.grid(axis="x", visible=False)
+    ax.set_ylabel("RMSE (annualized inflation, pp)")
+    ax.set_title("Out-of-sample forecast error by horizon (lower is better)")
+    ax.legend(loc="upper left")
+    return fig
+
+
+def pit_histograms(pit: pd.DataFrame, theme: Theme) -> Figure:
+    horizons = list(dict.fromkeys(pit.index.get_level_values("horizon")))
+    models = [m for m in ("arima", "ms") if m in pit.index.get_level_values("model")]
+    fig, axes = plt.subplots(
+        len(models),
+        len(horizons),
+        figsize=(3.2 * len(horizons), 2.4 * len(models)),
+        sharex=True,
+        squeeze=False,
+    )
+    for i, model in enumerate(models):
+        for j, h in enumerate(horizons):
+            ax = axes[i][j]
+            counts = pit.loc[(h, model), "count"].to_numpy(dtype=float)
+            bins = len(counts)
+            centers = (np.arange(bins) + 0.5) / bins
+            ax.bar(centers, counts, width=0.9 / bins, color=theme.series[i], linewidth=0)
+            ax.axhline(counts.sum() / bins, color=theme.ink_secondary, linewidth=0.8)
+            ax.grid(axis="x", visible=False)
+            ax.set_title(f"{FORECAST_LABELS[model]}, {h}m", fontsize=9)
+            if i == len(models) - 1:
+                ax.set_xlabel("PIT value")
+    fig.suptitle(
+        "Calibration: PIT histograms (flat = calibrated; line = uniform expectation)",
+        x=0.01,
+        ha="left",
+        color=theme.ink,
+        fontsize=11,
+    )
+    fig.tight_layout()
+    return fig
+
+
+def backtest_chart(returns: pd.DataFrame, theme: Theme) -> Figure:
+    fig, (top, bottom) = plt.subplots(
+        2, 1, figsize=(10, 6), sharex=True, gridspec_kw={"height_ratios": [3, 2], "hspace": 0.12}
+    )
+    strategies = [s for s in STRATEGY_ORDER if s in returns.columns]
+    for strategy in strategies:
+        growth = (1.0 + returns[strategy]).cumprod()
+        top.plot(
+            growth.index,
+            growth.to_numpy(),
+            color=strategy_color(theme, strategy),
+            linewidth=LINE_WIDTH if strategy in ("regime_full", "60_40") else 1.1,
+            label=STRATEGY_LABELS[strategy],
+        )
+    top.set_yscale("log")
+    top.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.0f"))
+    top.set_ylabel("Growth of 1 (log scale)")
+    top.set_title("Walk-forward backtest: growth of 1 and drawdowns")
+    top.legend(loc="upper left", ncols=2)
+    for strategy in ("regime_full", "60_40"):
+        if strategy not in returns.columns:
+            continue
+        wealth = (1.0 + returns[strategy]).cumprod()
+        drawdown = wealth / wealth.cummax().clip(lower=1.0) - 1.0
+        color = strategy_color(theme, strategy)
+        bottom.fill_between(
+            drawdown.index, drawdown.to_numpy(), 0.0, color=color, alpha=AREA_ALPHA, linewidth=0
+        )
+        bottom.plot(
+            drawdown.index,
+            drawdown.to_numpy(),
+            color=color,
+            linewidth=1.2,
+            label=STRATEGY_LABELS[strategy],
+        )
+    bottom.set_ylim(top=0.0)
+    bottom.yaxis.set_major_formatter(PERCENT)
+    bottom.set_ylabel("Drawdown")
+    bottom.legend(loc="lower left", ncols=2)
+    return fig
+
+
+def robustness_allocations(weights: pd.DataFrame, theme: Theme) -> Figure:
+    assets = _assets_in(list(weights.columns))
+    definitions = list(weights.index)[::-1]
+    fig, ax = plt.subplots(figsize=(8, 0.32 * len(definitions) + 1.4))
+    left = np.zeros(len(definitions))
+    for asset in assets:
+        values = weights.loc[definitions, asset].to_numpy(dtype=float)
+        ax.barh(
+            definitions,
+            values,
+            left=left,
+            height=0.62,
+            color=asset_color(theme, asset),
+            edgecolor=theme.surface,
+            linewidth=1.5,
+            label=ASSET_LABELS[asset],
+        )
+        left += values
+    ax.set_xlim(0.0, 1.0)
+    ax.xaxis.set_major_formatter(PERCENT)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("5-year horizon-optimal weight")
+    ax.set_title("Horizon-optimal portfolio under each regime definition")
+    ax.legend(
+        loc="upper center", ncols=len(assets), bbox_to_anchor=(0.5, -0.12 - 0.6 / len(definitions))
+    )
     return fig
