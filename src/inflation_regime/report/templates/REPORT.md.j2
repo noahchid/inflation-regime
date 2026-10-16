@@ -37,8 +37,7 @@ Nested variants show what the regimes key on (lower BIC is better):
 
 {{ regime_variants_table }}
 
-{{ vol_driven }} months are elevated under the full model but not under the mean-only model —
-the elevated state partly measures inflation *volatility*.
+{{ volatility_sentence }}
 
 Share of months each definition places in its top regime during the reference episodes:
 
@@ -46,7 +45,8 @@ Share of months each definition places in its top regime during the reference ep
 
 {{ fig.regime_returns }}
 
-Annualized real returns (%) by regime, probability-weighted, with standard errors:
+Annualized mean log real returns (%; 12 × the monthly mean of asset minus inflation log
+returns) by regime, probability-weighted, with standard errors:
 
 {{ regime_returns_table }}
 
@@ -127,26 +127,21 @@ CPI release lag.
 
 {{ fig.robustness_allocations }}
 
+{% for sentence in robustness_sentences %}{{ sentence }} {% endfor %}
+
 {{ robustness_table }}
 
-Simulation-setting sensitivity for the primary model (common random numbers):
+Simulation-setting sensitivity for the primary model (common random numbers; run at
+{{ "{:,}".format(rob.n_paths) }} paths and {{ rob.n_resamples }} resamples, so the baseline row
+differs slightly from the stress-test table):
 
 {{ sensitivity_table }}
 
 ## Limitations
 
-- Resampling re-estimates regime moments but does not refit the Markov-switching model per
-  resample; regime-difference intervals condition on the point fit and are likely too narrow.
-- Commodities are a monthly-average spot price index, not an investable return.
-- The Markov-switching "elevated" regime partly tracks inflation volatility, not only level.
-- Forecast PIT tests assume independence although multi-step forecasts overlap; predictive
-  spreads exclude parameter uncertainty; months with interpolated CPI enter the forecasts.
-- Volatility and Sharpe in the simulations pool paths and months (including parameter
-  dispersion); the effective bootstrap block is shorter than configured because blocks end at
-  regime boundaries.
-- The backtest uses the latest CPI vintage (the release lag covers timing, not revisions),
-  ignores transaction costs, reports nominal drawdowns, and the model family was chosen with
-  full-sample knowledge. See [BACKTEST.md](BACKTEST.md) for its full limitations.
+{% for item in limitations %}- {{ item }}
+{% endfor %}
+See [BACKTEST.md](BACKTEST.md) for the backtest's full limitations.
 
 ## Reproduce
 

@@ -11,8 +11,10 @@ from matplotlib.figure import Figure
 from inflation_regime.config import Config
 from inflation_regime.report import figures
 from inflation_regime.report.context import (
+    NO_DEFINITIONS,
     Outputs,
     build_context,
+    check_config,
     load_outputs,
     regime_return_stats,
 )
@@ -86,6 +88,15 @@ def _uncertainty_figure(frame: pd.DataFrame) -> Callable[[Theme], Figure]:
     return build
 
 
+def _message_figure(message: str, theme: Theme) -> Figure:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(8, 1.2))
+    ax.axis("off")
+    ax.text(0.0, 0.5, message, color=theme.ink_secondary, fontsize=10, va="center")
+    return fig
+
+
 def _figure_builders(o: Outputs) -> dict[str, Callable[[Theme], Figure]]:
     yoy = 100.0 * o.panel["inflation"].rolling(12).sum().map(math.expm1)
     probs = o.regime_probabilities_variants[
@@ -102,6 +113,12 @@ def _figure_builders(o: Outputs) -> dict[str, Callable[[Theme], Figure]]:
     robust = ok[[c for c in ok.columns if c.startswith("horizon_")]].rename(
         columns=lambda c: c.removeprefix("horizon_")
     )
+
+    def robustness_figure(theme: Theme) -> Figure:
+        if robust.empty:
+            return _message_figure(NO_DEFINITIONS, theme)
+        return figures.robustness_allocations(robust, theme)
+
     return {
         "regime_timeline": lambda t: figures.regime_timeline(yoy.dropna(), probs, t),
         "regime_returns": lambda t: figures.regime_returns(stats, t),
@@ -110,18 +127,20 @@ def _figure_builders(o: Outputs) -> dict[str, Callable[[Theme], Figure]]:
         "forecast_accuracy": lambda t: figures.forecast_accuracy(o.forecast_accuracy, t),
         "pit_histograms": lambda t: figures.pit_histograms(o.forecast_pit, t),
         "backtest": lambda t: figures.backtest_chart(o.backtest_returns, t),
-        "robustness_allocations": lambda t: figures.robustness_allocations(robust, t),
+        "robustness_allocations": robustness_figure,
         "uncertainty": _uncertainty_figure(o.uncertainty_decomposition),
     }
 
 
 def build_report(out_dir: Path, docs_dir: Path, readme: Path, cfg: Config) -> list[Path]:
     outputs = load_outputs(out_dir)
+    check_config(outputs, cfg)
+    # Build every number first, so a failure never leaves new figures beside a stale report.
+    context = build_context(outputs, cfg)
     figure_dir = docs_dir / "figures"
     paths: list[Path] = []
     for name, build in _figure_builders(outputs).items():
         paths.extend(save_figure(build, figure_dir, name))
-    context = build_context(outputs, cfg)
     env = Environment(
         loader=FileSystemLoader(TEMPLATES),
         undefined=StrictUndefined,

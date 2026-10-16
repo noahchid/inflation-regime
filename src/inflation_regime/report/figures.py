@@ -49,7 +49,8 @@ def regime_timeline(yoy: pd.Series, probs: pd.DataFrame, theme: Theme) -> Figure
     fig, (top, bottom) = plt.subplots(
         2, 1, figsize=(10, 5.6), sharex=True, gridspec_kw={"height_ratios": [3, 2], "hspace": 0.12}
     )
-    top.plot(yoy.index, yoy.to_numpy(), color=theme.series[0], linewidth=LINE_WIDTH)
+    # A single reference series in ink, so blue keeps one meaning (the full MS probability).
+    top.plot(yoy.index, yoy.to_numpy(), color=theme.ink_secondary, linewidth=LINE_WIDTH)
     top.axhline(0.0, color=theme.axis, linewidth=0.8)
     top.set_ylabel("Year-over-year CPI inflation (%)")
     top.set_title("US inflation and the probability of the elevated regime")
@@ -105,7 +106,7 @@ def regime_returns(stats: pd.DataFrame, theme: Theme) -> Figure:
     ax.axvline(0.0, color=theme.axis, linewidth=0.8)
     ax.set_yticks(y, [ASSET_LABELS[a] for a in assets])
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel("Annualized real return (%), mean ± 2 standard errors")
+    ax.set_xlabel("Annualized mean log real return (%), ± 2 standard errors")
     ax.set_title("Asset returns by inflation regime (full MS model)")
     ax.legend(loc="lower right")
     return fig

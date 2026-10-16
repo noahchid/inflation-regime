@@ -94,3 +94,61 @@ def test_forecast_sentence_says_none_rather_than_zero(outputs_dir: Path) -> None
     s4 = summary_sentences(altered)[3]
     assert " at 0" not in s4
     assert s4.startswith("Neither forecaster is significantly more accurate")
+
+
+ASSETS4 = ["equity", "bond", "gold", "commodity"]
+
+
+def _alter(out, **frames):  # type: ignore[no-untyped-def]
+    return out.__class__(**{**out.__dict__, **frames})
+
+
+def test_s1_without_volatility_driven_months(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    s1 = summary_sentences(_alter(out, vol_driven_months=out.vol_driven_months.iloc[0:0]))[0]
+    assert "volatility regime" not in s1
+    assert " 0 of " not in s1
+
+
+def test_s1_wording_is_careful_about_volatility(outputs_dir: Path) -> None:
+    s1 = summary_sentences(load_outputs(outputs_dir))[0]
+    assert "only because of volatility" not in s1
+
+
+def test_s2_no_real_asset_claim_when_elevated_holds_stocks_and_bonds(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    alloc = out.horizon_allocations.copy()
+    alloc.loc[("full", "elevated"), ASSETS4] = [0.9, 0.1, 0.0, 0.0]
+    s2 = summary_sentences(_alter(out, horizon_allocations=alloc))[1]
+    assert "moves into real assets" not in s2
+
+
+def test_s2_states_how_many_regime_differences_are_significant(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    diff = out.regime_difference.loc["full"]
+    k = int(diff["regime_dependent"].astype(bool).sum())
+    assert f"for {k} of {len(diff)} assets" in summary_sentences(out)[1]
+
+
+def test_s2_infeasible_horizon_portfolio(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    alloc = out.horizon_allocations.copy()
+    alloc.loc[("full", "horizon"), ASSETS4] = np.nan
+    alloc.loc[("full", "horizon"), "status"] = "infeasible: no asset beats cash"
+    s2 = summary_sentences(_alter(out, horizon_allocations=alloc))[1]
+    assert "nan" not in s2 and "infeasible" in s2
+
+
+def test_s2_denominator_counts_all_definitions(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    regimes = out.robustness_regimes.copy()
+    regimes.loc[regimes.index[0], "status"] = "failed: ValueError: x"
+    s2 = summary_sentences(_alter(out, robustness_regimes=regimes))[1]
+    assert f"{len(regimes)} tested" in s2
+
+
+def test_all_robustness_definitions_failed(outputs_dir: Path) -> None:
+    out = load_outputs(outputs_dir)
+    failed = pd.DataFrame({"status": "failed: ValueError: x"}, index=out.robustness_regimes.index)
+    s2 = summary_sentences(_alter(out, robustness_regimes=failed))[1]
+    assert "no regime definition could be estimated" in s2.lower()

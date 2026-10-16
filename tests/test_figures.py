@@ -210,3 +210,26 @@ def test_layout_rules_from_visual_review() -> None:
         top = backtest_chart(returns, LIGHT).axes[0]
         assert {2.0, 5.0} <= set(np.round(top.get_yticks(), 6))
         assert top.get_xlim()[1] <= top.xaxis.convert_units(returns.index[-1]) + 1e-6
+
+
+def test_timeline_inflation_line_does_not_reuse_a_series_color() -> None:
+    idx = pd.date_range("1990-01-31", periods=24, freq="ME")
+    probs = pd.DataFrame({"full": np.linspace(0, 1, 24)}, idx)
+    with plt.rc_context(rc_params(LIGHT)):
+        fig = regime_timeline(pd.Series(np.ones(24), index=idx), probs, LIGHT)
+    assert _same(fig.axes[0].get_lines()[0].get_color(), LIGHT.ink_secondary)
+
+
+def test_regime_returns_axis_says_log_returns() -> None:
+    stats = pd.DataFrame(
+        {
+            "low_mean": [1.0] * 4,
+            "low_se": [1.0] * 4,
+            "elevated_mean": [1.0] * 4,
+            "elevated_se": [1.0] * 4,
+        },
+        index=ASSETS,
+    )
+    with plt.rc_context(rc_params(LIGHT)):
+        fig = regime_returns(stats, LIGHT)
+    assert "log" in fig.axes[0].get_xlabel().lower()

@@ -99,3 +99,62 @@ def test_cli_report_and_missing_outputs(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, args)
     assert result.exit_code != 0
     assert "inflation-regime forecast" in str(result.exception)
+
+
+def _copy_outputs(src: Path, dst: Path) -> Path:
+    import shutil
+
+    shutil.copytree(src, dst)
+    return dst
+
+
+def test_report_survives_all_failed_robustness(
+    built: tuple[Path, Path, list[Path]], tmp_path: Path
+) -> None:
+    import pandas as pd
+
+    tmp, _, _ = built
+    out_dir = _copy_outputs(tmp / "outputs", tmp_path / "outputs")
+    regimes = pd.read_csv(out_dir / "robustness_regimes.csv", index_col=0)
+    pd.DataFrame({"status": "failed: ValueError: x"}, index=regimes.index).to_csv(
+        out_dir / "robustness_regimes.csv"
+    )
+    readme = tmp_path / "README.md"
+    readme.write_text("# P\n\nIntro.\n")
+    build_report(out_dir, tmp_path / "docs", readme, tiny_config(tmp / "outputs"))
+    text = (tmp_path / "docs" / "REPORT.md").read_text()
+    assert "No regime definition could be estimated" in text
+
+
+def test_config_mismatch_is_rejected(built: tuple[Path, Path, list[Path]], tmp_path: Path) -> None:
+    from inflation_regime.report.context import ReportInputError
+
+    tmp, _, _ = built
+    cfg = tiny_config(tmp / "outputs")
+    other = cfg.model_copy(
+        update={"simulation": cfg.simulation.model_copy(update={"n_resamples": 999})}
+    )
+    readme = tmp_path / "README.md"
+    readme.write_text("# P\n\nIntro.\n")
+    with pytest.raises(ReportInputError, match="different settings"):
+        build_report(tmp / "outputs", tmp_path / "docs", readme, other)
+
+
+def test_limitations_and_robustness_disclosures(built: tuple[Path, Path, list[Path]]) -> None:
+    tmp, _, _ = built
+    text = (tmp / "docs" / "REPORT.md").read_text()
+    limitations = text.split("## Limitations")[1].split("## Reproduce")[0]
+    for phrase in (
+        "Multiple comparisons",
+        "transaction costs",
+        "drift",
+        "US",
+        "sample period",
+        "Bartlett",
+        "statistical power",
+    ):
+        assert phrase in limitations, phrase
+    robustness = text.split("## Robustness")[1].split("## Limitations")[0]
+    assert "| bic |" in robustness or " bic |" in robustness
+    assert "today" in robustness.lower()
+    assert "log" in text.split("## Inflation regimes")[1].split("## Forecasting")[0].lower()

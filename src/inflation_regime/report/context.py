@@ -72,6 +72,9 @@ _DATED = {
 }
 
 
+NO_DEFINITIONS = "No regime definition could be estimated."
+
+
 class ReportInputError(FileNotFoundError):
     """A pipeline output the report needs is missing."""
 
@@ -161,35 +164,88 @@ def _weights_text(row: Mapping[str, Any]) -> str:
     return ", ".join(f"{SENTENCE_NAMES[a]} {_pct(float(row[a]))}" for a in ASSET_ORDER if a in row)
 
 
-def summary_sentences(outputs: Outputs) -> list[str]:
-    panel = outputs.panel
-    regimes = _rows(outputs.regime_summary)
+def _feasible(row: Mapping[str, Any]) -> bool:
+    return not any(np.isnan(float(row[a])) for a in ASSET_ORDER if a in row)
+
+
+def volatility_sentence(outputs: Outputs) -> str:
+    """What the nested variants say about level vs volatility (computed, never asserted)."""
     variants = _rows(outputs.regime_variants)
     elevated_months = int((outputs.regime_probabilities_variants["full"] > 0.5).sum())
     vol_driven = len(outputs.vol_driven_months)
+    bic_full, bic_mean = variants["full"]["bic"], variants["mean_only"]["bic"]
+    if vol_driven == 0:
+        return (
+            "Its elevated months coincide with those of a mean-only model, so the regimes are "
+            "driven by the level of inflation."
+        )
+    preference = (
+        f"the data prefer letting the variance switch (BIC {bic_full:.0f} vs {bic_mean:.0f})"
+        if bic_full < bic_mean
+        else f"by BIC the mean-only model fits better ({bic_mean:.0f} vs {bic_full:.0f})"
+    )
+    return (
+        f"{vol_driven} of its {elevated_months} elevated months are not elevated under a model "
+        "whose regimes differ only in level, so the elevated state partly reflects inflation "
+        f"volatility; {preference}."
+    )
+
+
+def summary_sentences(outputs: Outputs) -> list[str]:
+    panel = outputs.panel
+    regimes = _rows(outputs.regime_summary)
     low_mean = one_decimal(regimes["low"]["mean_inflation_pct"])
     high_mean = one_decimal(regimes["elevated"]["mean_inflation_pct"])
     s1 = (
-        f"Over {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m}, a 2-state Markov-switching "
-        f"model splits US inflation into a low regime (mean {low_mean}%) and an elevated regime "
-        f"(mean {high_mean}%), and the elevated state is partly a volatility regime: "
-        f"{vol_driven} of its {elevated_months} months are elevated only because of volatility "
-        f"(BIC {variants['full']['bic']:.0f} for mean + variance switching vs "
-        f"{variants['mean_only']['bic']:.0f} for mean-only)."
+        f"Over {panel.index[0]:%Y-%m} to {panel.index[-1]:%Y-%m}, a {len(regimes)}-state "
+        f"Markov-switching model splits US inflation into a low regime (mean {low_mean}%) and "
+        f"an elevated regime (mean {high_mean}%). {volatility_sentence(outputs)}"
     )
-    ok = outputs.robustness_regimes[outputs.robustness_regimes["status"] == "ok"]
-    real_tilt = int(((ok["top_equity"] + ok["top_bond"]) < 0.5).sum())
     allocations = _rows(outputs.horizon_allocations)
-    horizon, static = allocations[("full", "horizon")], allocations[("full", "static")]
-    gap = max(abs(float(horizon[a]) - float(static[a])) for a in ASSET_ORDER if a in horizon)
-    closeness = "stays close to" if gap < 0.10 else "differs from"
-    s2 = (
-        "In the elevated regime the optimizer moves into real assets "
-        f"({_weights_text(allocations[('full', 'elevated')])}); real assets take most of the "
-        f"elevated-regime portfolio under {real_tilt} of {len(ok)} regime definitions tested. "
-        f"The realistic 5-year mix ({_weights_text(horizon)}) {closeness} the regime-blind "
-        f"static optimum (largest weight difference {100 * gap:.1f} pp)."
+    elevated = allocations[("full", "elevated")]
+    if not _feasible(elevated):
+        part1 = "The elevated-regime optimization was infeasible (no asset beat cash)"
+    elif float(elevated["equity"]) + float(elevated["bond"]) < 0.5:
+        part1 = (
+            "In the elevated regime the optimizer moves into real assets "
+            f"({_weights_text(elevated)})"
+        )
+    else:
+        part1 = (
+            "In the elevated regime the optimizer keeps most of the portfolio in equities and "
+            f"Treasuries ({_weights_text(elevated)})"
+        )
+    diff = outputs.regime_difference.loc["full"]
+    dependent = int(diff["regime_dependent"].astype(bool).sum())
+    part1 += (
+        "; the elevated-minus-low weight difference is distinguishable from zero (90% resampled "
+        f"interval) for {dependent} of {len(diff)} assets."
     )
+    definitions = outputs.robustness_regimes
+    ok = definitions[definitions["status"] == "ok"]
+    if ok.empty:
+        part2 = (
+            "No regime definition could be estimated in the robustness grid "
+            f"({len(definitions)} tested)."
+        )
+    else:
+        tops = ok.reindex(columns=["top_equity", "top_bond"]).astype(float)
+        real_tilt = int((tops.sum(axis=1) < 0.5).sum())
+        part2 = (
+            f"Real assets take most of the elevated-regime portfolio under {real_tilt} of "
+            f"{len(ok)} regime definitions estimated ({len(definitions)} tested)."
+        )
+    horizon, static = allocations[("full", "horizon")], allocations[("full", "static")]
+    if not (_feasible(horizon) and _feasible(static)):
+        part3 = "The 5-year horizon optimization was infeasible (no asset beats cash)."
+    else:
+        gap = max(abs(float(horizon[a]) - float(static[a])) for a in ASSET_ORDER if a in horizon)
+        closeness = "stays close to" if gap < 0.10 else "differs from"
+        part3 = (
+            f"The realistic 5-year mix ({_weights_text(horizon)}) {closeness} the regime-blind "
+            f"static optimum (largest weight difference {100 * gap:.1f} pp)."
+        )
+    s2 = f"{part1} {part2} {part3}"
     bt = _rows(outputs.backtest_summary)
     test = _rows(outputs.backtest_sharpe_tests)[("regime_full", "60_40")]
     returns = outputs.backtest_returns
@@ -231,6 +287,133 @@ def summary_sentences(outputs: Outputs) -> list[str]:
             f"{len(dm)} horizons tested."
         )
     return [s1, s2, s3, s4]
+
+
+def check_config(outputs: Outputs, cfg: Config) -> None:
+    """Refuse to describe settings the outputs were not produced with."""
+    problems = []
+    used = set(outputs.run_diagnostics["n_resamples"].astype(int))
+    if used != {cfg.simulation.n_resamples}:
+        problems.append(
+            f"simulation.n_resamples {cfg.simulation.n_resamples} vs outputs {sorted(used)}"
+        )
+    horizon = int(outputs.fan_charts.index.get_level_values("month").max())
+    if horizon != cfg.simulation.horizon_months:
+        problems.append(
+            f"simulation.horizon_months {cfg.simulation.horizon_months} vs outputs {horizon}"
+        )
+    horizons = sorted(
+        int(h) for h in outputs.forecast_accuracy.index.get_level_values("horizon").unique()
+    )
+    if horizons != sorted(cfg.forecast.horizons):
+        problems.append(f"forecast.horizons {list(cfg.forecast.horizons)} vs outputs {horizons}")
+    first_return = pd.Timestamp(outputs.backtest_returns.index[0]).to_period("M")
+    if first_return != pd.Period(cfg.backtest.first_decision, "M") + 1:
+        problems.append(
+            f"backtest.first_decision {cfg.backtest.first_decision} vs outputs starting "
+            f"{first_return}"
+        )
+    if problems:
+        raise ReportInputError(
+            "outputs were produced with different settings than the config: "
+            + "; ".join(problems)
+            + ". Rerun `inflation-regime all` or pass the matching config."
+        )
+
+
+def robustness_sentences(outputs: Outputs) -> list[str]:
+    definitions = outputs.robustness_regimes
+    ok = definitions[definitions["status"] == "ok"]
+    if ok.empty:
+        return ["No regime definition could be estimated, so no robustness comparison is possible."]
+    current = ok["current_top_prob"].astype(float)
+    k, n = int((current > 0.5).sum()), len(ok)
+    if k == 0:
+        today = f"No estimated definition places today in its top regime (0 of {n})."
+    elif k == n:
+        today = f"Every estimated definition places today in its top regime ({n} of {n})."
+    else:
+        today = (
+            f"Definitions disagree about today: {k} of {n} put today's top-regime probability "
+            "above 50%."
+        )
+    sentences = [today]
+    bic = ok["bic"].astype(float).dropna().sort_values()
+    if len(bic) > 1:
+        ranking = ", then ".join(f"`{name}` ({value:.0f})" for name, value in bic.items())
+        sentences.append(
+            f"By BIC (lower is better) the Markov-switching specifications rank: {ranking}."
+        )
+    gold = ok["top_gold"].astype(float)
+    sentences.append(
+        f"The elevated-regime gold weight ranges from {_pct(float(gold.min()))} to "
+        f"{_pct(float(gold.max()))} across estimated definitions."
+    )
+    return sentences
+
+
+def limitations(outputs: Outputs, cfg: Config) -> list[str]:
+    bt = cfg.backtest
+    tests = outputs.backtest_sharpe_tests
+    significant = int((tests["p_value"] < 0.05).sum())
+    log = outputs.backtest_weights.xs("regime_full", level="strategy")
+    calls = log[log["p_elevated"] > 0.5]
+    low_calls = calls[calls["yoy_inflation"] <= bt.attribution_threshold]
+    low_text = ", ".join(
+        f"{d:%Y-%m} (YoY CPI {one_decimal(float(v))}%)"
+        for d, v in zip(pd.DatetimeIndex(low_calls.index), low_calls["yoy_inflation"], strict=True)
+    )
+    imputed = ", ".join(cfg.data.cpi_impute_months)
+    items = [
+        "Resampling re-estimates regime moments but does not refit the Markov-switching model per "
+        "resample; regime-difference intervals condition on the point fit and are likely too "
+        "narrow.",
+        "Commodities are a monthly-average spot price index, not an investable return.",
+    ]
+    if len(outputs.vol_driven_months):
+        items.append(
+            "The Markov-switching elevated regime partly tracks inflation volatility, not only "
+            "its level."
+        )
+    forecast = (
+        "Forecast PIT uniformity tests assume independence, but multi-step forecasts overlap, so "
+        "their p-values are optimistic; predictive spreads exclude parameter uncertainty; the "
+        "Diebold-Mariano long-run variance is rectangular, with a Bartlett fallback when it is "
+        "not positive."
+    )
+    if imputed:
+        forecast += (
+            f" Months with interpolated CPI ({imputed}) enter the forecasts as origins and targets."
+        )
+    items.append(forecast)
+    items.append(
+        "Simulated volatility and Sharpe ratios pool paths and months (including parameter "
+        "dispersion); the effective bootstrap block is shorter than configured because blocks "
+        "end at regime boundaries."
+    )
+    power = (
+        f"Low statistical power in the backtest: {len(log)} decisions, with the elevated regime "
+        f"called at {len(calls)} of them"
+    )
+    power += f", including {low_text} at low measured inflation." if low_text else "."
+    items.append(power)
+    items.append(
+        f"Multiple comparisons: {len(tests)} Sharpe comparisons are reported without adjustment; "
+        f"{significant} {'is' if significant == 1 else 'are'} nominally significant at 5%."
+    )
+    items.append(
+        "No transaction costs or taxes; reported turnover covers decision dates only, not the "
+        "monthly drift rebalancing; drawdowns are nominal."
+    )
+    items.append(
+        "The backtest uses the latest CPI vintage (the release lag covers timing, not revisions), "
+        "and the model family was chosen with full-sample knowledge."
+    )
+    items.append(
+        f"US-only data; results depend on the sample period ({outputs.panel.index[0]:%Y-%m} to "
+        f"{outputs.panel.index[-1]:%Y-%m})."
+    )
+    return items
 
 
 def _figure(name: str, alt: str) -> str:
@@ -312,8 +495,10 @@ def build_context(outputs: Outputs, cfg: Config) -> dict[str, Any]:
                 ),
             )
         ),
-        "vol_driven": len(o.vol_driven_months),
-        "episode_table": markdown_table(o.robustness_regimes.loc[ok.index, episode_cols]),
+        "volatility_sentence": volatility_sentence(o),
+        "episode_table": markdown_table(o.robustness_regimes.loc[ok.index, episode_cols])
+        if not ok.empty
+        else NO_DEFINITIONS,
         "forecast_accuracy_table": markdown_table(o.forecast_accuracy),
         "forecast_dm_table": markdown_table(o.forecast_dm),
         "df_table": markdown_table(o.student_t_df),
@@ -326,16 +511,21 @@ def build_context(outputs: Outputs, cfg: Config) -> dict[str, Any]:
         "backtest_table": markdown_table(o.backtest_summary.rename(index=STRATEGY_LABELS)),
         "backtest_tests_table": markdown_table(o.backtest_sharpe_tests),
         "robustness_table": markdown_table(
-            o.robustness_regimes.loc[
-                ok.index,
-                [
+            ok.reindex(
+                columns=[
+                    "bic",
                     "elevated_share",
                     "current_top_prob",
                     *[f"horizon_{a}" for a in assets],
                     "regime_dependent_assets",
-                ],
-            ]
-        ),
+                ]
+            )
+        )
+        if not ok.empty
+        else NO_DEFINITIONS,
+        "robustness_sentences": robustness_sentences(o),
+        "limitations": limitations(o, cfg),
+        "rob": cfg.robustness,
         "sensitivity_table": markdown_table(
             o.robustness_sensitivity[
                 [f"horizon_{a}" for a in assets]

@@ -5,8 +5,8 @@ Sample: **1973-01 to 2026-08** (644 months). Seed 20260930.
 
 ## Summary
 
-- Over 1973-01 to 2026-08, a 2-state Markov-switching model splits US inflation into a low regime (mean 2.7%) and an elevated regime (mean 6.4%), and the elevated state is partly a volatility regime: 51 of its 176 months are elevated only because of volatility (BIC 3296 for mean + variance switching vs 3363 for mean-only).
-- In the elevated regime the optimizer moves into real assets (equities 0.0%, Treasuries 0.0%, gold 80.5%, commodities (spot proxy) 19.5%); real assets take most of the elevated-regime portfolio under 17 of 18 regime definitions tested. The realistic 5-year mix (equities 37.7%, Treasuries 35.9%, gold 19.7%, commodities (spot proxy) 6.7%) stays close to the regime-blind static optimum (largest weight difference 2.6 pp).
+- Over 1973-01 to 2026-08, a 2-state Markov-switching model splits US inflation into a low regime (mean 2.7%) and an elevated regime (mean 6.4%). 51 of its 176 elevated months are not elevated under a model whose regimes differ only in level, so the elevated state partly reflects inflation volatility; the data prefer letting the variance switch (BIC 3296 vs 3363).
+- In the elevated regime the optimizer moves into real assets (equities 0.0%, Treasuries 0.0%, gold 80.5%, commodities (spot proxy) 19.5%); the elevated-minus-low weight difference is distinguishable from zero (90% resampled interval) for 0 of 4 assets. Real assets take most of the elevated-regime portfolio under 17 of 18 regime definitions estimated (18 tested). The realistic 5-year mix (equities 37.7%, Treasuries 35.9%, gold 19.7%, commodities (spot proxy) 6.7%) stays close to the regime-blind static optimum (largest weight difference 2.6 pp).
 - Out of sample (1990 to 2026), the regime-aware strategy's Sharpe ratio was 0.65 against 0.69 for 60/40 (p = 0.63), with a maximum drawdown of 16.7% against 28.8% and a real return of 4.4% against 6.3%.
 - As a forecaster the Markov-switching model does not beat ARIMA: ARIMA is significantly more accurate at 2 of 3 horizons (1m, 60m) and the Markov-switching model at none.
 
@@ -50,8 +50,7 @@ Nested variants show what the regimes key on (lower BIC is better):
 | mean_only | -1665.256 | 3362.850 | 2.579 | 9.311 | 2.990 | 2.990 | 0.194 |
 | variance_only | -1653.158 | 3338.655 | 3.052 | 3.052 | 1.872 | 6.602 | 0.314 |
 
-51 months are elevated under the full model but not under the mean-only model —
-the elevated state partly measures inflation *volatility*.
+51 of its 176 elevated months are not elevated under a model whose regimes differ only in level, so the elevated state partly reflects inflation volatility; the data prefer letting the variance switch (BIC 3296 vs 3363).
 
 Share of months each definition places in its top regime during the reference episodes:
 
@@ -81,7 +80,8 @@ Share of months each definition places in its top regime during the reference ep
   <img alt="Asset real returns by regime" src="figures/regime_returns.png">
 </picture>
 
-Annualized real returns (%) by regime, probability-weighted, with standard errors:
+Annualized mean log real returns (%; 12 × the monthly mean of asset minus inflation log
+returns) by regime, probability-weighted, with standard errors:
 
 |  | low_mean | low_se | elevated_mean | elevated_se |
 |---|---:|---:|---:|---:|
@@ -261,28 +261,32 @@ none).
   <img alt="Horizon portfolio under each regime definition" src="figures/robustness_allocations.png">
 </picture>
 
-| definition | elevated_share | current_top_prob | horizon_equity | horizon_bond | horizon_gold | horizon_commodity | regime_dependent_assets |
-|---|---:|---:|---:|---:|---:|---:|---|
-| ms_full | 0.273 | 0.627 | 0.377 | 0.359 | 0.197 | 0.067 | none |
-| ms_mean_only | 0.194 | 0.006 | 0.385 | 0.423 | 0.154 | 0.038 | equity,bond,commodity_spot_proxy |
-| ms_full_ar1 | 0.393 | 0.974 | 0.377 | 0.359 | 0.203 | 0.061 | none |
-| ms_three_state | 0.216 | 0.006 | 0.387 | 0.418 | 0.160 | 0.035 | bond,commodity_spot_proxy |
-| absolute_3pct | 0.523 | 1.000 | 0.368 | 0.390 | 0.171 | 0.071 | none |
-| absolute_3.5pct | 0.408 | 0.000 | 0.390 | 0.394 | 0.161 | 0.055 | none |
-| absolute_4pct | 0.332 | 0.000 | 0.386 | 0.400 | 0.160 | 0.055 | none |
-| absolute_4.5pct | 0.273 | 0.000 | 0.376 | 0.417 | 0.153 | 0.054 | none |
-| absolute_5pct | 0.236 | 0.000 | 0.371 | 0.415 | 0.162 | 0.052 | none |
-| relative_5y_plus_0pp | 0.453 | 0.000 | 0.406 | 0.391 | 0.163 | 0.040 | equity,commodity_spot_proxy |
-| relative_5y_plus_0.5pp | 0.360 | 0.000 | 0.395 | 0.389 | 0.166 | 0.050 | none |
-| relative_5y_plus_1pp | 0.239 | 0.000 | 0.390 | 0.385 | 0.169 | 0.055 | equity |
-| relative_10y_plus_0pp | 0.430 | 1.000 | 0.359 | 0.338 | 0.198 | 0.104 | bond,commodity_spot_proxy |
-| relative_10y_plus_0.5pp | 0.318 | 0.000 | 0.389 | 0.392 | 0.163 | 0.056 | equity |
-| relative_10y_plus_1pp | 0.225 | 0.000 | 0.385 | 0.400 | 0.163 | 0.053 | bond |
-| relative_20y_plus_0pp | 0.377 | 1.000 | 0.385 | 0.313 | 0.208 | 0.094 | bond |
-| relative_20y_plus_0.5pp | 0.306 | 1.000 | 0.381 | 0.262 | 0.235 | 0.122 | bond |
-| relative_20y_plus_1pp | 0.247 | 0.000 | 0.384 | 0.422 | 0.148 | 0.046 | equity,bond |
+Definitions disagree about today: 6 of 18 put today's top-regime probability above 50%. By BIC (lower is better) the Markov-switching specifications rank: `ms_full_ar1` (3142), then `ms_three_state` (3215), then `ms_full` (3296), then `ms_mean_only` (3363). The elevated-regime gold weight ranges from 17.2% to 80.5% across estimated definitions. 
 
-Simulation-setting sensitivity for the primary model (common random numbers):
+| definition | bic | elevated_share | current_top_prob | horizon_equity | horizon_bond | horizon_gold | horizon_commodity | regime_dependent_assets |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| ms_full | 3296.280 | 0.273 | 0.627 | 0.377 | 0.359 | 0.197 | 0.067 | none |
+| ms_mean_only | 3362.850 | 0.194 | 0.006 | 0.385 | 0.423 | 0.154 | 0.038 | equity,bond,commodity_spot_proxy |
+| ms_full_ar1 | 3141.953 | 0.393 | 0.974 | 0.377 | 0.359 | 0.203 | 0.061 | none |
+| ms_three_state | 3214.513 | 0.216 | 0.006 | 0.387 | 0.418 | 0.160 | 0.035 | bond,commodity_spot_proxy |
+| absolute_3pct | – | 0.523 | 1.000 | 0.368 | 0.390 | 0.171 | 0.071 | none |
+| absolute_3.5pct | – | 0.408 | 0.000 | 0.390 | 0.394 | 0.161 | 0.055 | none |
+| absolute_4pct | – | 0.332 | 0.000 | 0.386 | 0.400 | 0.160 | 0.055 | none |
+| absolute_4.5pct | – | 0.273 | 0.000 | 0.376 | 0.417 | 0.153 | 0.054 | none |
+| absolute_5pct | – | 0.236 | 0.000 | 0.371 | 0.415 | 0.162 | 0.052 | none |
+| relative_5y_plus_0pp | – | 0.453 | 0.000 | 0.406 | 0.391 | 0.163 | 0.040 | equity,commodity_spot_proxy |
+| relative_5y_plus_0.5pp | – | 0.360 | 0.000 | 0.395 | 0.389 | 0.166 | 0.050 | none |
+| relative_5y_plus_1pp | – | 0.239 | 0.000 | 0.390 | 0.385 | 0.169 | 0.055 | equity |
+| relative_10y_plus_0pp | – | 0.430 | 1.000 | 0.359 | 0.338 | 0.198 | 0.104 | bond,commodity_spot_proxy |
+| relative_10y_plus_0.5pp | – | 0.318 | 0.000 | 0.389 | 0.392 | 0.163 | 0.056 | equity |
+| relative_10y_plus_1pp | – | 0.225 | 0.000 | 0.385 | 0.400 | 0.163 | 0.053 | bond |
+| relative_20y_plus_0pp | – | 0.377 | 1.000 | 0.385 | 0.313 | 0.208 | 0.094 | bond |
+| relative_20y_plus_0.5pp | – | 0.306 | 1.000 | 0.381 | 0.262 | 0.235 | 0.122 | bond |
+| relative_20y_plus_1pp | – | 0.247 | 0.000 | 0.384 | 0.422 | 0.148 | 0.046 | equity,bond |
+
+Simulation-setting sensitivity for the primary model (common random numbers; run at
+2,000 paths and 200 resamples, so the baseline row
+differs slightly from the stress-test table):
 
 | variant / engine | horizon_equity | horizon_bond | horizon_gold | horizon_commodity | real_return_median | sharpe | prob_real_loss |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -301,18 +305,18 @@ Simulation-setting sensitivity for the primary model (common random numbers):
 
 ## Limitations
 
-- Resampling re-estimates regime moments but does not refit the Markov-switching model per
-  resample; regime-difference intervals condition on the point fit and are likely too narrow.
+- Resampling re-estimates regime moments but does not refit the Markov-switching model per resample; regime-difference intervals condition on the point fit and are likely too narrow.
 - Commodities are a monthly-average spot price index, not an investable return.
-- The Markov-switching "elevated" regime partly tracks inflation volatility, not only level.
-- Forecast PIT tests assume independence although multi-step forecasts overlap; predictive
-  spreads exclude parameter uncertainty; months with interpolated CPI enter the forecasts.
-- Volatility and Sharpe in the simulations pool paths and months (including parameter
-  dispersion); the effective bootstrap block is shorter than configured because blocks end at
-  regime boundaries.
-- The backtest uses the latest CPI vintage (the release lag covers timing, not revisions),
-  ignores transaction costs, reports nominal drawdowns, and the model family was chosen with
-  full-sample knowledge. See [BACKTEST.md](BACKTEST.md) for its full limitations.
+- The Markov-switching elevated regime partly tracks inflation volatility, not only its level.
+- Forecast PIT uniformity tests assume independence, but multi-step forecasts overlap, so their p-values are optimistic; predictive spreads exclude parameter uncertainty; the Diebold-Mariano long-run variance is rectangular, with a Bartlett fallback when it is not positive. Months with interpolated CPI (2025-10) enter the forecasts as origins and targets.
+- Simulated volatility and Sharpe ratios pool paths and months (including parameter dispersion); the effective bootstrap block is shorter than configured because blocks end at regime boundaries.
+- Low statistical power in the backtest: 37 decisions, with the elevated regime called at 2 of them, including 2009-01 (YoY CPI 0.0%) at low measured inflation.
+- Multiple comparisons: 6 Sharpe comparisons are reported without adjustment; 1 is nominally significant at 5%.
+- No transaction costs or taxes; reported turnover covers decision dates only, not the monthly drift rebalancing; drawdowns are nominal.
+- The backtest uses the latest CPI vintage (the release lag covers timing, not revisions), and the model family was chosen with full-sample knowledge.
+- US-only data; results depend on the sample period (1973-01 to 2026-08).
+
+See [BACKTEST.md](BACKTEST.md) for the backtest's full limitations.
 
 ## Reproduce
 
