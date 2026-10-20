@@ -18,6 +18,7 @@ from inflation_regime.forecast.walkforward import (
 )
 from inflation_regime.pipeline import run_core, write_core_outputs
 from inflation_regime.regimes.markov import annualized_inflation_pct
+from inflation_regime.report.build import build_report
 from inflation_regime.robustness import run_robustness, write_robustness_outputs
 from inflation_regime.stress import run_horizon_analysis, write_horizon_outputs
 
@@ -160,3 +161,29 @@ def robustness(config: ConfigOption = DEFAULT_CONFIG) -> None:
     typer.echo(results.regimes[shown].round(3).to_string())
     typer.echo("simulation-setting sensitivity (primary model, horizon portfolio):")
     typer.echo(results.sensitivity.round(3).to_string())
+
+
+@app.command()
+def report(
+    config: ConfigOption = DEFAULT_CONFIG,
+    docs: Annotated[Path, typer.Option(help="Docs directory for REPORT.md and figures.")] = Path(
+        "docs"
+    ),
+    readme: Annotated[Path, typer.Option(help="README with the summary markers.")] = Path(
+        "README.md"
+    ),
+) -> None:
+    """Render figures, docs/REPORT.md, and the README summary from outputs/."""
+    cfg = load_config(config)
+    paths = build_report(cfg.output_dir, docs, readme, cfg)
+    typer.echo(f"wrote {len(paths)} files; report -> {docs / 'REPORT.md'}")
+
+
+@app.command(name="all")
+def run_all(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Run the full pipeline: simulate, forecast, backtest, robustness, then report."""
+    simulate(config)
+    forecast(config)
+    backtest(config, Path("docs/BACKTEST.md"))
+    robustness(config)
+    report(config, Path("docs"), Path("README.md"))

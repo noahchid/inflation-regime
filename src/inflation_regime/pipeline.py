@@ -100,6 +100,9 @@ def write_core_outputs(results: CoreResults, out_dir: Path) -> list[Path]:
         "regime_variants.csv": results.regime_variants,
         "vol_driven_months.csv": results.vol_driven,
         "allocations_mean_only.csv": results.allocations_mean_only,
+        "regime_probabilities_variants.csv": pd.DataFrame(
+            {name: fit.smoothed["elevated"] for name, fit in results.variant_fits.items()}
+        ),
     }
     paths = []
     for name, table in tables.items():

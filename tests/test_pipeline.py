@@ -78,6 +78,7 @@ def test_write_core_outputs(results: CoreResults, tmp_path: Path) -> None:
         "regime_variants.csv",
         "vol_driven_months.csv",
         "allocations_mean_only.csv",
+        "regime_probabilities_variants.csv",
     }
     assert all(p.exists() for p in paths)
 
@@ -124,3 +125,10 @@ def test_regime_variant_outputs(results: CoreResults) -> None:
 def test_core_results_expose_variant_fits(results: CoreResults) -> None:
     assert set(results.variant_fits) == {"full", "mean_only", "variance_only"}
     assert results.variant_fits["full"] is results.regime_fit
+
+
+def test_variant_probabilities_written(results: CoreResults, tmp_path: Path) -> None:
+    write_core_outputs(results, tmp_path)
+    frame = pd.read_csv(tmp_path / "regime_probabilities_variants.csv", index_col=0)
+    assert list(frame.columns) == ["full", "mean_only", "variance_only"]
+    assert frame["full"].between(-1e-9, 1 + 1e-9).all()  # statsmodels round-off

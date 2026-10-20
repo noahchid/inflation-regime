@@ -4,6 +4,15 @@ Regime-aware asset allocation across low and elevated US inflation regimes, buil
 Markov-switching inflation model, regime-conditional Monte Carlo simulation, and resampled
 Sharpe optimization. See `docs/superpowers/specs/` for the design.
 
+<!-- report:summary:start -->
+- Over 1973-01 to 2026-08, a 2-state Markov-switching model splits US inflation into a low regime (mean 2.7%) and an elevated regime (mean 6.4%). 51 of its 176 elevated months are not elevated under a model whose regimes differ only in level, so the elevated state partly reflects inflation volatility; the data prefer letting the variance switch (BIC 3296 vs 3363).
+- In the elevated regime the optimizer moves into real assets (equities 0.0%, Treasuries 0.0%, gold 80.5%, commodities (spot proxy) 19.5%); the elevated-minus-low weight difference is distinguishable from zero (90% resampled interval) for 0 of 4 assets. Real assets take most of the elevated-regime portfolio under 17 of 18 regime definitions estimated (18 tested). The realistic 5-year mix (equities 37.7%, Treasuries 35.9%, gold 19.7%, commodities (spot proxy) 6.7%) stays close to the regime-blind static optimum (largest weight difference 2.6 pp).
+- Out of sample (1990 to 2026), the regime-aware strategy's Sharpe ratio was 0.65 against 0.69 for 60/40 (p = 0.63), with a maximum drawdown of 16.7% against 28.8% and a real return of 4.4% against 6.3%.
+- As a forecaster the Markov-switching model does not beat ARIMA: ARIMA is significantly more accurate at 2 of 3 horizons (1m, 60m) and the Markov-switching model at none.
+
+Full write-up: [docs/REPORT.md](docs/REPORT.md) · backtest: [docs/BACKTEST.md](docs/BACKTEST.md)
+<!-- report:summary:end -->
+
 ## Quickstart
 
 ```bash
@@ -15,6 +24,7 @@ uv run inflation-regime simulate  # + 5-year Monte Carlo, resampled allocations,
 uv run inflation-regime forecast  # walk-forward ARIMA vs Markov-switching forecast comparison
 uv run inflation-regime backtest  # walk-forward regime-aware vs static / 60-40 / equal weight
 uv run inflation-regime robustness  # regime definitions x simulation settings grid
+uv run inflation-regime all         # everything above, then figures + docs/REPORT.md
 uv run pytest                   # offline test suite
 ```
 
