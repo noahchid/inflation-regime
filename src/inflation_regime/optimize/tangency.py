@@ -17,6 +17,11 @@ def max_sharpe_weights(
     sigma = np.asarray(cov, dtype=float)
     if not np.any(mu > 0):
         raise InfeasibleTangencyError("no asset has a positive expected excess return")
+    # The weights are invariant to positive rescaling of mu and of the covariance; normalizing
+    # both keeps the problem well conditioned when the best excess return is tiny (otherwise
+    # mu @ y == 1 forces huge y and the solver can report a feasible problem as infeasible).
+    mu = mu / mu.max()
+    sigma = sigma / np.mean(np.diag(sigma))
     y = cp.Variable(len(mu))
     constraints = [mu @ y == 1, y >= 0]
     if max_weight is not None:

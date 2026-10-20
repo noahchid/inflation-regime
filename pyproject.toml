@@ -34,6 +34,8 @@ extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "NPY", "RUF"]
+# Typographic characters are intentional in generated Markdown prose.
+allowed-confusables = ["–", "×", "−"]
 
 [tool.mypy]
 python_version = "3.12"

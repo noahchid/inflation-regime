@@ -25,7 +25,10 @@ def _multivariate_normal(
 
 
 def draw_transition_matrices(fit: RegimeFit, n_draws: int, rng: np.random.Generator) -> np.ndarray:
-    """Transition matrices drawn from the asymptotic normal distribution of the MS estimates."""
+    """Transition-matrix draws: Dirichlet for threshold fits, asymptotic normal for MS fits."""
+    if fit.transition_dirichlet is not None:
+        alpha = fit.transition_dirichlet
+        return np.stack([rng.dirichlet(row, size=n_draws) for row in alpha], axis=1)
     names = [str(n) for n in fit.raw_params.index if str(n).startswith("p[")]
     cov = fit.raw_cov.loc[names, names].to_numpy(dtype=float)
     if not np.all(np.isfinite(cov)):

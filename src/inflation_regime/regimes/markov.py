@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from statsmodels.tsa.regime_switching.markov_autoregression import MarkovAutoregression
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
 REGIME_LABELS: dict[int, tuple[str, ...]] = {
@@ -36,6 +37,7 @@ class RegimeFit:
     raw_params: pd.Series
     raw_cov: pd.DataFrame
     state_order: tuple[int, ...]
+    transition_dirichlet: np.ndarray | None = None
 
     @property
     def expected_durations(self) -> np.ndarray:
@@ -70,6 +72,8 @@ def _random_start(
             values[name] = float(np.median(y))
         elif name.startswith("sigma2"):
             values[name] = variance * rng.uniform(0.1, 1.5)
+        elif name.startswith("ar.L"):
+            values[name] = rng.uniform(0.0, 0.6)
         else:
             raise ValueError(f"unexpected Markov-switching parameter {name!r}")
     return np.array([values[n] for n in param_names])
@@ -147,24 +151,39 @@ def fit_markov_switching(
     seed: int = 0,
     switching_mean: bool = True,
     switching_variance: bool = True,
+    order: int = 0,
 ) -> RegimeFit:
     """Fit from multiple starting points and keep the maximum-likelihood solution.
 
     With `switching_mean=False` only the variance switches; regimes are then ordered by
-    volatility, so "elevated" means the high-volatility state.
+    volatility, so "elevated" means the high-volatility state. With `order >= 1` the
+    deviations from the regime mean follow a (non-switching) AR(order) process, and the
+    probabilities start `order` months after the series.
     """
     if k_regimes not in REGIME_LABELS:
         raise ValueError(f"k_regimes must be one of {sorted(REGIME_LABELS)}")
     if not (switching_mean or switching_variance):
         raise ValueError("at least one of the mean or the variance must switch")
     y = inflation_pct.astype(float)
-    model = MarkovRegression(
-        y,
-        k_regimes=k_regimes,
-        trend="c",
-        switching_trend=switching_mean,
-        switching_variance=switching_variance,
-    )
+    model: Any
+    if order > 0:
+        model = MarkovAutoregression(
+            y,
+            k_regimes=k_regimes,
+            order=order,
+            trend="c",
+            switching_ar=False,
+            switching_trend=switching_mean,
+            switching_variance=switching_variance,
+        )
+    else:
+        model = MarkovRegression(
+            y,
+            k_regimes=k_regimes,
+            trend="c",
+            switching_trend=switching_mean,
+            switching_variance=switching_variance,
+        )
     rng = np.random.default_rng(seed)
     names = list(model.param_names)
     starts = [np.asarray(model.start_params)] + [

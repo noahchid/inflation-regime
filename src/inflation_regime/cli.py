@@ -6,10 +6,19 @@ from typing import Annotated
 import pandas as pd
 import typer
 
+from inflation_regime.backtest import run_backtest, write_backtest_outputs
+from inflation_regime.backtest_report import render_backtest_report
 from inflation_regime.config import load_config
 from inflation_regime.data.panel import SOURCE_NAMES, build_panel, load_raw_sources
 from inflation_regime.data.snapshot import fetch_source
+from inflation_regime.forecast.walkforward import (
+    evaluate_forecasts,
+    walk_forward_forecasts,
+    write_forecast_outputs,
+)
 from inflation_regime.pipeline import run_core, write_core_outputs
+from inflation_regime.regimes.markov import annualized_inflation_pct
+from inflation_regime.robustness import run_robustness, write_robustness_outputs
 from inflation_regime.stress import run_horizon_analysis, write_horizon_outputs
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -87,3 +96,67 @@ def simulate(config: ConfigOption = DEFAULT_CONFIG) -> None:
     model_rows = results.stress_metrics.xs(("parametric", "model"), level=("engine", "scenario"))
     typer.echo("5-year stress metrics, model scenario, parametric engine:")
     typer.echo(model_rows.round(3).to_string())
+
+
+@app.command()
+def forecast(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Walk-forward ARIMA vs Markov-switching inflation forecasts and their evaluation."""
+    cfg = load_config(config)
+    panel = build_panel(load_raw_sources(cfg.data), cfg.data.start)
+    y = annualized_inflation_pct(panel["inflation"])
+    forecasts = walk_forward_forecasts(y, cfg.forecast, cfg.seed)
+    evaluation = evaluate_forecasts(forecasts, cfg.forecast.horizons, cfg.forecast.pit_bins)
+    write_forecast_outputs(forecasts, evaluation, cfg.output_dir)
+    pd.set_option("display.width", 160)
+    typer.echo("forecast accuracy (annualized monthly inflation, pp):")
+    typer.echo(evaluation.accuracy.round(3).to_string())
+    typer.echo("Diebold-Mariano (positive = MS more accurate):")
+    typer.echo(evaluation.dm.round(4).to_string())
+
+
+@app.command()
+def backtest(
+    config: ConfigOption = DEFAULT_CONFIG,
+    report: Annotated[Path, typer.Option(help="Where to write the Markdown write-up.")] = Path(
+        "docs/BACKTEST.md"
+    ),
+) -> None:
+    """Walk-forward backtest of regime-aware allocations against benchmarks."""
+    cfg = load_config(config)
+    panel = build_panel(load_raw_sources(cfg.data), cfg.data.start)
+    results = run_backtest(panel, cfg)
+    write_backtest_outputs(results, cfg.output_dir)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(render_backtest_report(results, cfg))
+    pd.set_option("display.width", 160)
+    first, last = results.returns.index[0], results.returns.index[-1]
+    typer.echo(f"out-of-sample: {first:%Y-%m} to {last:%Y-%m} ({len(results.returns)} months)")
+    typer.echo(results.summary.round(3).to_string())
+    typer.echo("Sharpe difference vs benchmarks (95% bootstrap interval):")
+    typer.echo(results.sharpe_tests.round(3).to_string())
+    typer.echo("performance by period (realized-inflation labels are ex post):")
+    typer.echo(results.period_performance.round(3).to_string())
+    typer.echo(f"write-up -> {report}")
+
+
+@app.command()
+def robustness(config: ConfigOption = DEFAULT_CONFIG) -> None:
+    """Robustness grid over regime definitions and simulation settings."""
+    cfg = load_config(config)
+    raw = load_raw_sources(cfg.data)
+    panel = build_panel(raw, cfg.data.start)
+    core = run_core(panel, cfg)
+    results = run_robustness(core, raw.cpi, cfg)
+    write_robustness_outputs(results, cfg.output_dir)
+    pd.set_option("display.width", 200)
+    shown = [
+        c
+        for c in results.regimes.columns
+        if c in ("status", "elevated_share", "current_top_prob", "regime_dependent_assets")
+        or c.startswith("horizon_")
+        or c.startswith("share_top_")
+    ]
+    typer.echo("regime definitions:")
+    typer.echo(results.regimes[shown].round(3).to_string())
+    typer.echo("simulation-setting sensitivity (primary model, horizon portfolio):")
+    typer.echo(results.sensitivity.round(3).to_string())

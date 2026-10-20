@@ -74,3 +74,18 @@ def test_weights_valid_and_beat_simple_portfolios(problem: tuple[np.ndarray, np.
     assert best >= sharpe_ratio(np.full(n, 1.0 / n), mu, cov) - 1e-5
     for i in np.flatnonzero(mu > 0):
         assert best >= sharpe_ratio(np.eye(n)[i], mu, cov) - 1e-5
+
+
+def test_tiny_positive_excess_return_is_solved_not_infeasible() -> None:
+    # Regression: a resample where only one asset beats cash, by 4e-5 per month, made the
+    # unscaled problem (mu @ y == 1 needs y ~ 2e4) numerically "infeasible" in the solver.
+    mu = np.array([4.22907656e-05, -1.69073866e-03, -2.47808572e-05, -2.60568906e-04])
+    cov = np.diag([0.0016, 0.0004, 0.0016, 0.0016])
+    cov[0, 1] = cov[1, 0] = 0.0002
+    np.testing.assert_allclose(max_sharpe_weights(mu, cov), [1.0, 0.0, 0.0, 0.0], atol=1e-6)
+    # Positive excess returns 1000x smaller than a negative one must still solve.
+    tiny = np.array([1e-6, 2e-6, -1e-3])
+    raw = np.linalg.solve(np.diag([0.0016, 0.0004, 0.0016])[:2, :2], tiny[:2])
+    np.testing.assert_allclose(
+        max_sharpe_weights(tiny, np.diag([0.0016, 0.0004, 0.0016]))[:2], raw / raw.sum(), atol=1e-6
+    )
