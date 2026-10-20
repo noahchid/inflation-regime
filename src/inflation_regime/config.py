@@ -1,10 +1,10 @@
 """Typed run configuration loaded from YAML."""
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Month = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}$")]
 
@@ -37,11 +37,34 @@ class RegimeConfig(_Strict):
     n_starts: int = Field(default=20, ge=1)
 
 
+RegimeModelName = Literal["full", "mean_only", "variance_only"]
+
+
+class SimulationConfig(_Strict):
+    n_paths: int = Field(default=10_000, ge=100)
+    horizon_months: int = Field(default=60, ge=12)
+    parameter_uncertainty: bool = True
+    n_resamples: int = Field(default=500, ge=10)
+    block_length: float = Field(default=6.0, ge=1.0)
+    rebalance: Literal["monthly", "annual"] = "monthly"
+    regime_models: tuple[RegimeModelName, ...] = ("full", "mean_only")
+    switch_month: int = Field(default=12, ge=1)
+    replay_start: Month = "1973-01"
+    replay_end: Month = "1982-12"
+
+    @model_validator(mode="after")
+    def _switch_inside_horizon(self) -> "SimulationConfig":
+        if self.switch_month >= self.horizon_months:
+            raise ValueError("switch_month must be smaller than horizon_months")
+        return self
+
+
 class Config(_Strict):
     seed: int = 20260930
     output_dir: Path = Path("outputs")
     data: DataConfig
     regimes: RegimeConfig = RegimeConfig()
+    simulation: SimulationConfig = SimulationConfig()
 
 
 def load_config(path: Path) -> Config:

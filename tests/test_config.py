@@ -50,3 +50,25 @@ def test_cpi_impute_months_validated() -> None:
     raw["data"]["cpi_impute_months"] = ["2025/10"]
     with pytest.raises(ValidationError):
         Config.model_validate(raw)
+
+
+def test_simulation_defaults() -> None:
+    sim = load_config(BASE).simulation
+    assert sim.n_paths == 10_000
+    assert sim.horizon_months == 60
+    assert sim.regime_models == ("full", "mean_only")
+    assert sim.parameter_uncertainty is True
+
+
+def test_switch_month_must_be_inside_horizon() -> None:
+    raw = _base_dict()
+    raw["simulation"] = {"horizon_months": 24, "switch_month": 24}
+    with pytest.raises(ValidationError, match="switch_month"):
+        Config.model_validate(raw)
+
+
+def test_unknown_regime_model_rejected() -> None:
+    raw = _base_dict()
+    raw["simulation"] = {"regime_models": ["full", "threshold"]}
+    with pytest.raises(ValidationError):
+        Config.model_validate(raw)

@@ -24,3 +24,14 @@ data:
 regimes:
   k_regimes: 2
   n_starts: 20
+simulation:
+  n_paths: 10000
+  horizon_months: 60
+  parameter_uncertainty: true
+  n_resamples: 500
+  block_length: 6.0
+  rebalance: monthly
+  regime_models: [full, mean_only]
+  switch_month: 12
+  replay_start: "1973-01"
+  replay_end: "1982-12"

@@ -170,26 +170,29 @@ def make_raw_sources(n_months: int = 216, seed: int = 0) -> RawSources:
     )
 
 
-def make_config(raw_dir: Path, output_dir: Path, n_starts: int = 3) -> Config:
+def make_config(
+    raw_dir: Path, output_dir: Path, n_starts: int = 3, simulation: dict | None = None
+) -> Config:
     def src(name: str, filename: str) -> dict[str, str]:
         return {"url": f"https://example.test/{name}", "filename": filename}
 
-    return Config.model_validate(
-        {
-            "seed": 7,
-            "output_dir": str(output_dir),
-            "data": {
-                "raw_dir": str(raw_dir),
-                "start": "1973-01",
-                "cpi": src("cpi", "cpi.csv"),
-                "dgs10": src("dgs10", "dgs10.csv"),
-                "french": src("french", "french_factors.zip"),
-                "gold": src("gold", "gold_daily.csv"),
-                "pink_sheet": src("pink_sheet", "pink_sheet_monthly.xlsx"),
-            },
-            "regimes": {"k_regimes": 2, "n_starts": n_starts},
-        }
-    )
+    raw: dict = {
+        "seed": 7,
+        "output_dir": str(output_dir),
+        "data": {
+            "raw_dir": str(raw_dir),
+            "start": "1973-01",
+            "cpi": src("cpi", "cpi.csv"),
+            "dgs10": src("dgs10", "dgs10.csv"),
+            "french": src("french", "french_factors.zip"),
+            "gold": src("gold", "gold_daily.csv"),
+            "pink_sheet": src("pink_sheet", "pink_sheet_monthly.xlsx"),
+        },
+        "regimes": {"k_regimes": 2, "n_starts": n_starts},
+    }
+    if simulation is not None:
+        raw["simulation"] = simulation
+    return Config.model_validate(raw)
 
 
 def write_raw_snapshot(raw_dir: Path, raw: RawSources) -> None:

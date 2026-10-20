@@ -33,6 +33,7 @@ class CoreResults:
     regime_variants: pd.DataFrame
     vol_driven: pd.DataFrame
     allocations_mean_only: pd.DataFrame
+    variant_fits: dict[str, RegimeFit]
 
 
 def _allocation_row(moments: RegimeMoments, label: str) -> dict[str, float | str]:
@@ -85,6 +86,7 @@ def run_core(panel: pd.DataFrame, cfg: Config) -> CoreResults:
         regime_variants=variants.table,
         vol_driven=vol_driven_months(fit.smoothed, mean_only.smoothed),
         allocations_mean_only=allocations_mean_only,
+        variant_fits=variants.fits,
     )
 
 
