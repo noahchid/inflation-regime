@@ -24,7 +24,7 @@ class DataConfig(_Strict):
     cpi: SourceConfig
     dgs10: SourceConfig  # daily 10Y yield; sampled at month-end
     french: SourceConfig
-    gold: SourceConfig  # daily LBMA fixes; sampled at month-end
+    gold: SourceConfig  # daily closes (LBMA fixes, then Metals.dev); sampled at month-end
     pink_sheet: SourceConfig  # commodities only (monthly-average spot index)
     commodity_column: str = "Total Index"
     # Months with no published CPI (e.g. 2025-10, US government shutdown), filled by
