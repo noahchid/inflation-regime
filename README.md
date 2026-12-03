@@ -45,7 +45,7 @@ total return.
 | CPI-U (SA) | FRED `CPIAUCSL` | monthly |
 | US equities, cash (1M T-bill) | Ken French Data Library | month-end returns |
 | 10Y Treasury | FRED `DGS10` (daily) → par-bond total return | last trading day of month |
-| Gold | Daily LBMA fixes via [GoldPrice.com](https://goldprice.com/gold-price-history) (CC BY 4.0) | last fix of month |
+| Gold | [GoldPrice.com](https://goldprice.com/gold-price-history) daily history: LBMA fixes to 2014, Metals.dev closes from 2015 | last close of month |
 | Commodities (proxy) | World Bank Pink Sheet `Total Index` | **monthly average** spot index |
 
 Month-end sampling matters: monthly-average prices understate volatility (~15% here) and
@@ -66,7 +66,8 @@ covered by it; they remain under their providers' terms:
   Reserve Board, retrieved via [FRED](https://fred.stlouisfed.org/).
 - Fama/French factors are from the
   [Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html).
-- Gold prices are from [GoldPrice.com](https://goldprice.com/gold-price-history) (CC BY 4.0).
+- Gold prices are from [GoldPrice.com](https://goldprice.com/gold-price-history), whose
+  CSV is licensed CC BY 4.0 (see the footer of `data/raw/gold_daily.csv`).
 - Commodity prices are from the World Bank
   [Commodity Price Data (Pink Sheet)](https://www.worldbank.org/en/research/commodity-markets) (CC BY 4.0).
 

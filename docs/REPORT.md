@@ -22,7 +22,7 @@ are the differences larger than estimation noise?
 | CPI-U (seasonally adjusted) | FRED `CPIAUCSL` | monthly |
 | US equities, 1-month T-bill | Ken French Data Library | month-end returns |
 | 10Y Treasury | FRED `DGS10` → par-bond total return | last trading day of month |
-| Gold | Daily LBMA fixes via GoldPrice.com (CC BY 4.0) | last fix of month |
+| Gold | GoldPrice.com daily history: LBMA fixes to 2014, Metals.dev closes from 2015 (CC BY 4.0) | last close of month |
 | Commodities (proxy) | World Bank Pink Sheet `Total Index` | monthly-average spot index |
 
 Months with unpublished CPI, filled by geometric interpolation: 2025-10.
