@@ -1,8 +1,11 @@
 # Inflation Regime Forecasting & Portfolio Stress Testing
 
+[![CI](https://github.com/noahchid/inflation-regime/actions/workflows/ci.yml/badge.svg)](https://github.com/noahchid/inflation-regime/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Regime-aware asset allocation across low and elevated US inflation regimes, built on a
 Markov-switching inflation model, regime-conditional Monte Carlo simulation, and resampled
-Sharpe optimization. See `docs/superpowers/specs/` for the design.
+Sharpe optimization. See [docs/design.md](docs/design.md) for the design.
 
 <!-- report:summary:start -->
 - Over 1973-01 to 2026-08, a 2-state Markov-switching model splits US inflation into a low regime (mean 2.7%) and an elevated regime (mean 6.4%). 51 of its 176 elevated months are not elevated under a model whose regimes differ only in level, so the elevated state partly reflects inflation volatility; the data prefer letting the variance switch (BIC 3296 vs 3363).
@@ -15,7 +18,11 @@ Full write-up: [docs/REPORT.md](docs/REPORT.md) · backtest: [docs/BACKTEST.md](
 
 ## Quickstart
 
+Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+
 ```bash
+git clone https://github.com/noahchid/inflation-regime.git
+cd inflation-regime
 uv sync
 uv run inflation-regime fetch   # download raw sources into data/raw (cached, hashed)
 uv run inflation-regime build   # build + validate the monthly panel
@@ -45,3 +52,22 @@ Month-end sampling matters: monthly-average prices understate volatility (~15% h
 add spurious autocorrelation, which inflates Sharpe ratios. The commodity proxy is still a
 monthly average — no free month-end commodity index reaches back to 1973 — so treat its
 allocation with extra caution.
+
+A snapshot of every raw file is committed under `data/raw/`, with source URLs, fetch
+times and SHA-256 hashes in `data/raw/manifest.json`, so results reproduce offline.
+`fetch` refreshes it.
+
+## License
+
+Code is released under the [MIT License](LICENSE). The data files in `data/raw/` are not
+covered by it; they remain under their providers' terms:
+
+- FRED series (`CPIAUCSL`, `DGS10`) are US government data from the BLS and the Federal
+  Reserve Board, retrieved via [FRED](https://fred.stlouisfed.org/).
+- Fama/French factors are from the
+  [Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html).
+- Gold prices are from [GoldPrice.com](https://goldprice.com/gold-price-history) (CC BY 4.0).
+- Commodity prices are from the World Bank
+  [Commodity Price Data (Pink Sheet)](https://www.worldbank.org/en/research/commodity-markets) (CC BY 4.0).
+
+This is a research project, not investment advice.
